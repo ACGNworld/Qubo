@@ -1,14 +1,28 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
-import { X, Trash2, Archive, Link2 } from 'lucide-vue-next';
+import { computed, reactive, ref, watch } from 'vue';
+import {
+  X,
+  Trash2,
+  Archive,
+  Link2,
+  Plus,
+  Check,
+  ArrowUp,
+  ArrowDown,
+  ListChecks,
+} from 'lucide-vue-next';
 import { api } from '@/api/client';
-import type { Note, Tag, Todo, TodoCategory } from '@/types/api';
+import { useTodosStore } from '@/stores/todos';
+import type { InlineStepInput, Note, Tag, Todo, TodoCategory, TodoGroup } from '@/types/api';
 
 const props = defineProps<{
   open: boolean;
   todo: Todo | null;
   categories: TodoCategory[];
+  groups: TodoGroup[];
   tags: Tag[];
+  defaultCategoryId?: string | null;
+  defaultGroupId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -24,15 +38,20 @@ const emit = defineEmits<{
       remind_at: number | null;
       repeat_rule: string | null;
       category_id: string | null;
+      group_id: string | null;
       tag_ids: string[];
       linked_note_ids: string[];
+      steps?: InlineStepInput[];
     },
   ): void;
   (e: 'toggle-archive', todo: Todo): void;
   (e: 'delete', id: string): void;
 }>();
 
+const todosStore = useTodosStore();
 const availableNotes = ref<{ id: string; title: string }[]>([]);
+const newStepTitle = ref('');
+const draftSteps = ref<{ title: string; is_done: boolean }[]>([]);
 
 const form = reactive({
   title: '',
@@ -44,9 +63,19 @@ const form = reactive({
   repeatPreset: '' as '' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom_days',
   repeatEveryNDays: 3,
   category_id: '' as string,
+  group_id: '' as string,
   tag_ids: [] as string[],
   linked_note_ids: [] as string[],
 });
+
+const liveTodo = computed(() => {
+  if (!props.todo) return null;
+  return todosStore.todos.find((t) => t.id === props.todo!.id) ?? props.todo;
+});
+
+const filteredGroups = computed(() =>
+  props.groups.filter((g) => !g.category_id || !form.category_id || g.category_id === form.category_id),
+);
 
 function toLocalDateStr(ms: number): string {
   const d = new Date(ms);
@@ -88,6 +117,7 @@ watch(
   () => [props.open, props.todo] as const,
   ([isOpen, todo]) => {
     if (!isOpen) return;
+    newStepTitle.value = '';
     void ensureNotesLoaded();
     if (todo) {
       form.title = todo.title;
@@ -97,8 +127,10 @@ watch(
       form.dueTimeStr = todo.due_at ? toLocalTimeStr(todo.due_at) : '';
       form.remindDatetimeStr = todo.remind_at ? toDatetimeLocalStr(todo.remind_at) : '';
       form.category_id = todo.category_id ?? '';
+      form.group_id = todo.group_id ?? '';
       form.tag_ids = todo.tags.map((t) => t.id);
       form.linked_note_ids = todo.linked_notes.map((n) => n.id);
+      draftSteps.value = [];
 
       const rule = todo.repeat_rule ?? '';
       if (rule === 'daily' || rule === 'weekly' || rule === 'monthly' || rule === 'yearly') {
@@ -118,9 +150,11 @@ watch(
       form.remindDatetimeStr = '';
       form.repeatPreset = '';
       form.repeatEveryNDays = 3;
-      form.category_id = '';
+      form.category_id = props.defaultCategoryId ?? '';
+      form.group_id = props.defaultGroupId ?? '';
       form.tag_ids = [];
       form.linked_note_ids = [];
+      draftSteps.value = [];
     }
   },
   { immediate: true },
@@ -136,6 +170,56 @@ function toggleNoteLink(noteId: string) {
   const idx = form.linked_note_ids.indexOf(noteId);
   if (idx === -1) form.linked_note_ids.push(noteId);
   else form.linked_note_ids.splice(idx, 1);
+}
+
+async function handleAddStep() {
+  const title = newStepTitle.value.trim();
+  if (!title) return;
+  newStepTitle.value = '';
+  if (liveTodo.value) {
+    await todosStore.createStep(liveTodo.value.id, title);
+  } else {
+    draftSteps.value.push({ title, is_done: false });
+  }
+}
+
+async function toggleExistingStep(stepId: string, currentDone: boolean) {
+  if (!liveTodo.value) return;
+  await todosStore.updateStep(liveTodo.value.id, stepId, { is_done: !currentDone });
+}
+
+async function renameExistingStep(stepId: string, title: string) {
+  if (!liveTodo.value) return;
+  const trimmed = title.trim();
+  if (!trimmed) return;
+  await todosStore.updateStep(liveTodo.value.id, stepId, { title: trimmed });
+}
+
+async function moveExistingStep(idx: number, dir: -1 | 1) {
+  if (!liveTodo.value) return;
+  const steps = liveTodo.value.steps;
+  const targetIdx = idx + dir;
+  if (targetIdx < 0 || targetIdx >= steps.length) return;
+  const a = steps[idx];
+  const b = steps[targetIdx];
+  await Promise.all([
+    todosStore.updateStep(liveTodo.value.id, a.id, { sort_order: targetIdx }),
+    todosStore.updateStep(liveTodo.value.id, b.id, { sort_order: idx }),
+  ]);
+  // Re-sort local array cleanly
+  liveTodo.value.steps.sort((x, y) => x.sort_order - y.sort_order || x.created_at - y.created_at);
+}
+
+async function removeExistingStep(stepId: string) {
+  if (!liveTodo.value) return;
+  await todosStore.deleteStep(liveTodo.value.id, stepId);
+}
+
+function moveDraftStep(idx: number, dir: -1 | 1) {
+  const target = idx + dir;
+  if (target < 0 || target >= draftSteps.value.length) return;
+  const item = draftSteps.value.splice(idx, 1)[0];
+  draftSteps.value.splice(target, 0, item);
 }
 
 function handleSubmit() {
@@ -175,8 +259,16 @@ function handleSubmit() {
     remind_at,
     repeat_rule,
     category_id: form.category_id || null,
+    group_id: form.group_id || null,
     tag_ids: [...form.tag_ids],
     linked_note_ids: [...form.linked_note_ids],
+    steps: props.todo
+      ? undefined
+      : draftSteps.value.map((s, idx) => ({
+          title: s.title,
+          is_done: s.is_done,
+          sort_order: idx,
+        })),
   });
 }
 </script>
@@ -220,14 +312,169 @@ function handleSubmit() {
           <textarea
             v-model="form.description"
             rows="2"
-            placeholder="补充上下文、链接或步骤..."
+            placeholder="补充上下文、链接或说明..."
             class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
           />
         </div>
 
+        <!-- Sub-steps Editor -->
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
+              <ListChecks class="h-3.5 w-3.5 text-blue-600" />
+              子步骤
+            </span>
+            <span class="text-[11px] text-slate-400">
+              <template v-if="liveTodo">
+                {{ liveTodo.steps.filter((s) => s.is_done).length }} / {{ liveTodo.steps.length }}
+              </template>
+              <template v-else>
+                {{ draftSteps.filter((s) => s.is_done).length }} / {{ draftSteps.length }}
+              </template>
+            </span>
+          </div>
+
+          <!-- Existing steps (edit mode) -->
+          <div v-if="liveTodo" class="space-y-1.5">
+            <div
+              v-for="(step, idx) in liveTodo.steps"
+              :key="step.id"
+              class="flex items-center gap-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2.5 py-1.5"
+            >
+              <button
+                type="button"
+                @click="toggleExistingStep(step.id, step.is_done)"
+                class="flex h-4 w-4 shrink-0 items-center justify-center rounded border cursor-pointer"
+                :class="
+                  step.is_done
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-300 dark:border-slate-600'
+                "
+              >
+                <Check v-if="step.is_done" class="h-3 w-3" />
+              </button>
+              <input
+                :value="step.title"
+                @change="renameExistingStep(step.id, ($event.target as HTMLInputElement).value)"
+                type="text"
+                class="flex-1 min-w-0 bg-transparent text-xs focus:outline-none"
+                :class="step.is_done ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'"
+              />
+              <button
+                v-if="idx > 0"
+                type="button"
+                @click="moveExistingStep(idx, -1)"
+                class="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                title="上移"
+              >
+                <ArrowUp class="h-3 w-3" />
+              </button>
+              <button
+                v-if="idx < liveTodo.steps.length - 1"
+                type="button"
+                @click="moveExistingStep(idx, 1)"
+                class="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                title="下移"
+              >
+                <ArrowDown class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                @click="removeExistingStep(step.id)"
+                class="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                title="删除步骤"
+              >
+                <Trash2 class="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Draft steps (create mode) -->
+          <div v-else class="space-y-1.5">
+            <div
+              v-for="(step, idx) in draftSteps"
+              :key="idx"
+              class="flex items-center gap-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2.5 py-1.5"
+            >
+              <button
+                type="button"
+                @click="step.is_done = !step.is_done"
+                class="flex h-4 w-4 shrink-0 items-center justify-center rounded border cursor-pointer"
+                :class="
+                  step.is_done
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-300 dark:border-slate-600'
+                "
+              >
+                <Check v-if="step.is_done" class="h-3 w-3" />
+              </button>
+              <input
+                v-model="step.title"
+                type="text"
+                class="flex-1 min-w-0 bg-transparent text-xs focus:outline-none"
+                :class="step.is_done ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'"
+              />
+              <button
+                v-if="idx > 0"
+                type="button"
+                @click="moveDraftStep(idx, -1)"
+                class="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <ArrowUp class="h-3 w-3" />
+              </button>
+              <button
+                v-if="idx < draftSteps.length - 1"
+                type="button"
+                @click="moveDraftStep(idx, 1)"
+                class="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <ArrowDown class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                @click="draftSteps.splice(idx, 1)"
+                class="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+              >
+                <Trash2 class="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <input
+              v-model="newStepTitle"
+              type="text"
+              placeholder="添加子步骤，按回车确认..."
+              @keydown.enter.prevent="handleAddStep"
+              class="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              @click="handleAddStep"
+              class="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 cursor-pointer shrink-0"
+            >
+              <Plus class="h-3.5 w-3.5" />
+              添加
+            </button>
+          </div>
+        </div>
+
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">截止日期</label>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-medium text-slate-600 dark:text-slate-300">截止日期</label>
+              <button
+                v-if="form.dueDateStr"
+                type="button"
+                @click="
+                  form.dueDateStr = '';
+                  form.dueTimeStr = '';
+                "
+                class="text-[11px] text-slate-400 hover:text-rose-600 cursor-pointer"
+              >
+                清除
+              </button>
+            </div>
             <input
               v-model="form.dueDateStr"
               type="date"
@@ -235,7 +482,17 @@ function handleSubmit() {
             />
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">截止时间（可选）</label>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-medium text-slate-600 dark:text-slate-300">截止时间（可选）</label>
+              <button
+                v-if="form.dueTimeStr"
+                type="button"
+                @click="form.dueTimeStr = ''"
+                class="text-[11px] text-slate-400 hover:text-rose-600 cursor-pointer"
+              >
+                清除
+              </button>
+            </div>
             <input
               v-model="form.dueTimeStr"
               type="time"
@@ -247,7 +504,17 @@ function handleSubmit() {
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">指定提醒时间（可选）</label>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-medium text-slate-600 dark:text-slate-300">指定提醒时间（可选）</label>
+              <button
+                v-if="form.remindDatetimeStr"
+                type="button"
+                @click="form.remindDatetimeStr = ''"
+                class="text-[11px] text-slate-400 hover:text-rose-600 cursor-pointer"
+              >
+                清除
+              </button>
+            </div>
             <input
               v-model="form.remindDatetimeStr"
               type="datetime-local"
@@ -280,12 +547,12 @@ function handleSubmit() {
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-3 gap-2.5">
           <div>
             <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">优先级</label>
             <select
               v-model.number="form.priority"
-              class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none"
+              class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
             >
               <option :value="0">无优先级</option>
               <option :value="1">P3 · 低</option>
@@ -297,11 +564,23 @@ function handleSubmit() {
             <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">清单分类</label>
             <select
               v-model="form.category_id"
-              class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none"
+              class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
             >
-              <option value="">收集箱（未分类）</option>
+              <option value="">收集箱</option>
               <option v-for="cat in categories" :key="cat.id" :value="cat.id">
                 {{ cat.name }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">所属分组</label>
+            <select
+              v-model="form.group_id"
+              class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+            >
+              <option value="">未分组</option>
+              <option v-for="grp in filteredGroups" :key="grp.id" :value="grp.id">
+                {{ grp.name }}
               </option>
             </select>
           </div>
@@ -332,7 +611,7 @@ function handleSubmit() {
             <Link2 class="h-3.5 w-3.5" />
             <span>关联笔记</span>
           </label>
-          <div class="max-h-28 overflow-y-auto flex flex-wrap gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 p-2 bg-slate-50/50 dark:bg-slate-800/50">
+          <div class="max-h-24 overflow-y-auto flex flex-wrap gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 p-2 bg-slate-50/50 dark:bg-slate-800/50">
             <button
               v-for="note in availableNotes"
               :key="note.id"

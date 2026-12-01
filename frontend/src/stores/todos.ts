@@ -1,13 +1,14 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { api } from '@/api/client';
-import type { NoteTask, Todo, TodoStatus } from '@/types/api';
+import type { InlineStepInput, NoteTask, Todo, TodoStatus, TodoStep } from '@/types/api';
 
 export type TodoView = 'inbox' | 'today' | 'upcoming' | 'all' | 'completed' | 'from_notes' | 'archived';
 
 export interface TodoFilters {
   view?: TodoView;
   category_id?: string | null;
+  group_id?: string | null;
   tag_id?: string | null;
   priority?: number | null;
   archived?: boolean;
@@ -32,6 +33,7 @@ export const useTodosStore = defineStore('todos', () => {
         params.set('archived', 'true');
       }
       if (filters.category_id) params.set('category_id', filters.category_id);
+      if (filters.group_id) params.set('group_id', filters.group_id);
       if (filters.tag_id) params.set('tag_id', filters.tag_id);
       if (filters.priority !== undefined && filters.priority !== null) {
         params.set('priority', String(filters.priority));
@@ -71,8 +73,10 @@ export const useTodosStore = defineStore('todos', () => {
     remind_at?: number | null;
     repeat_rule?: string | null;
     category_id?: string | null;
+    group_id?: string | null;
     tag_ids?: string[];
     linked_note_ids?: string[];
+    steps?: InlineStepInput[];
   }) {
     const todo = await api.post<Todo>('/todos', payload);
     todos.value.unshift(todo);
@@ -90,6 +94,7 @@ export const useTodosStore = defineStore('todos', () => {
       remind_at?: number | null;
       repeat_rule?: string | null;
       category_id?: string | null;
+      group_id?: string | null;
       is_archived?: boolean;
       tag_ids?: string[];
       linked_note_ids?: string[];
@@ -109,6 +114,40 @@ export const useTodosStore = defineStore('todos', () => {
     todos.value = todos.value.filter((t) => t.id !== id);
   }
 
+  async function createStep(todoId: string, title: string, sortOrder?: number) {
+    const step = await api.post<TodoStep>(`/todos/${todoId}/steps`, {
+      title,
+      sort_order: sortOrder,
+    });
+    const todo = todos.value.find((t) => t.id === todoId);
+    if (todo) {
+      todo.steps.push(step);
+    }
+    return step;
+  }
+
+  async function updateStep(
+    todoId: string,
+    stepId: string,
+    patch: { title?: string; is_done?: boolean; sort_order?: number },
+  ) {
+    const updated = await api.patch<TodoStep>(`/todos/${todoId}/steps/${stepId}`, patch);
+    const todo = todos.value.find((t) => t.id === todoId);
+    if (todo) {
+      const idx = todo.steps.findIndex((s) => s.id === stepId);
+      if (idx !== -1) todo.steps[idx] = updated;
+    }
+    return updated;
+  }
+
+  async function deleteStep(todoId: string, stepId: string) {
+    await api.delete(`/todos/${todoId}/steps/${stepId}`);
+    const todo = todos.value.find((t) => t.id === todoId);
+    if (todo) {
+      todo.steps = todo.steps.filter((s) => s.id !== stepId);
+    }
+  }
+
   return {
     todos,
     noteTasks,
@@ -119,5 +158,8 @@ export const useTodosStore = defineStore('todos', () => {
     createTodo,
     updateTodo,
     deleteTodo,
+    createStep,
+    updateStep,
+    deleteStep,
   };
 });

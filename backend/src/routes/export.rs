@@ -57,14 +57,17 @@ pub async fn export_zip(
     .fetch_all(&state.pool)
     .await?;
 
-    let todos: Vec<(String, String, String, String, i64, Option<i64>, Option<String>, i64)> =
+    let todos: Vec<(String, String, String, String, i64, Option<i64>, Option<String>, Option<String>, i64)> =
         sqlx::query_as(
-            "SELECT id, title, description, status, priority, due_at, repeat_rule, updated_at
+            "SELECT id, title, description, status, priority, due_at, repeat_rule, group_id, updated_at
              FROM todos WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC",
         )
         .bind(&auth_user.user_id)
         .fetch_all(&state.pool)
         .await?;
+
+    let todo_ids: Vec<String> = todos.iter().map(|t| t.0.clone()).collect();
+    let steps_map = crate::routes::todos::load_steps_map(&state.pool, &todo_ids).await?;
 
     let attachments: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT id, filename, storage_path FROM attachments WHERE user_id = ?",
@@ -114,7 +117,8 @@ pub async fn export_zip(
         let todos_json_items: Vec<serde_json::Value> = todos
             .iter()
             .map(
-                |(id, title, description, status, priority, due_at, repeat_rule, updated_at)| {
+                |(id, title, description, status, priority, due_at, repeat_rule, group_id, updated_at)| {
+                    let steps = steps_map.get(id).cloned().unwrap_or_default();
                     serde_json::json!({
                         "id": id,
                         "title": title,
@@ -123,6 +127,8 @@ pub async fn export_zip(
                         "priority": priority,
                         "due_at": due_at,
                         "repeat_rule": repeat_rule,
+                        "group_id": group_id,
+                        "steps": steps,
                         "updated_at": updated_at,
                     })
                 },
@@ -136,11 +142,17 @@ pub async fn export_zip(
             .map_err(|e| AppError::internal(format!("Zip write error: {e}")))?;
 
         let mut todos_md = String::from("# 待办导出\n\n");
-        for (_, title, description, status, priority, _, _, _) in &todos {
+        for (id, title, description, status, priority, _, _, _, _) in &todos {
             let mark = if status == "done" { "x" } else { " " };
             todos_md.push_str(&format!("- [{mark}] {title} (P{priority})\n"));
             if !description.trim().is_empty() {
                 todos_md.push_str(&format!("  > {}\n", description.replace('\n', " ")));
+            }
+            if let Some(steps) = steps_map.get(id) {
+                for step in steps {
+                    let s_mark = if step.is_done { "x" } else { " " };
+                    todos_md.push_str(&format!("  - [{s_mark}] {}\n", step.title));
+                }
             }
         }
         zip.start_file("todos/todos.md", opts)

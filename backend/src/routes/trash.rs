@@ -7,8 +7,7 @@ use crate::{
     auth::AuthUser,
     error::{AppError, AppResult},
     models::{OkResponse, TrashItemDto, TrashRestoreRequest},
-    routes::notes::sync_note_derived_data,
-    search::upsert_fts_tx,
+    routes::{notes::sync_note_derived_data, todos::refresh_todo_fts_tx},
     state::AppState,
 };
 
@@ -107,24 +106,24 @@ pub async fn restore_trash_item(
                 .await?;
         }
         "todo" => {
-            let row: Option<(String, String)> = sqlx::query_as(
-                "SELECT title, description FROM todos WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL",
+            let exists: Option<(String,)> = sqlx::query_as(
+                "SELECT id FROM todos WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL",
             )
             .bind(&req.id)
             .bind(&auth_user.user_id)
             .fetch_optional(&mut *tx)
             .await?;
 
-            let (title, description) =
-                row.ok_or_else(|| AppError::not_found("Todo not in trash"))?;
+            if exists.is_none() {
+                return Err(AppError::not_found("Todo not in trash"));
+            }
             sqlx::query("UPDATE todos SET deleted_at = NULL WHERE id = ? AND user_id = ?")
                 .bind(&req.id)
                 .bind(&auth_user.user_id)
                 .execute(&mut *tx)
                 .await?;
 
-            upsert_fts_tx(&mut tx, "todo", &req.id, &auth_user.user_id, &title, &description)
-                .await?;
+            refresh_todo_fts_tx(&mut tx, &auth_user.user_id, &req.id).await?;
         }
         _ => {
             return Err(AppError::bad_request(

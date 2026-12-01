@@ -1,5 +1,14 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
+
+/// Differentiates an omitted JSON field (`None`) from an explicit `null` (`Some(None)`).
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
 pub struct UserInfo {
@@ -94,7 +103,7 @@ pub struct CreateFolderRequest {
 pub struct UpdateFolderRequest {
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub parent_id: Option<Option<String>>,
     #[serde(default)]
     pub sort_order: Option<i64>,
@@ -158,7 +167,7 @@ pub struct UpdateNoteRequest {
     pub title: Option<String>,
     #[serde(default)]
     pub content_md: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub folder_id: Option<Option<String>>,
     #[serde(default)]
     pub is_pinned: Option<bool>,
@@ -222,6 +231,75 @@ pub struct NoteLinksResponse {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TodoGroupDto {
+    pub id: String,
+    pub category_id: Option<String>,
+    pub name: String,
+    pub sort_order: i64,
+    pub is_collapsed: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CreateTodoGroupRequest {
+    pub name: String,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateTodoGroupRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub category_id: Option<Option<String>>,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
+    #[serde(default)]
+    pub is_collapsed: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TodoStepDto {
+    pub id: String,
+    pub todo_id: String,
+    pub title: String,
+    pub is_done: bool,
+    pub sort_order: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct InlineStepInput {
+    pub title: String,
+    #[serde(default)]
+    pub is_done: Option<bool>,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CreateTodoStepRequest {
+    pub title: String,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateTodoStepRequest {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub is_done: Option<bool>,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct TodoDto {
     pub id: String,
     pub title: String,
@@ -232,6 +310,7 @@ pub struct TodoDto {
     pub remind_at: Option<i64>,
     pub repeat_rule: Option<String>,
     pub category_id: Option<String>,
+    pub group_id: Option<String>,
     pub is_archived: bool,
     pub version: i64,
     pub completed_at: Option<i64>,
@@ -240,6 +319,7 @@ pub struct TodoDto {
     pub updated_at: i64,
     pub tags: Vec<TagDto>,
     pub linked_notes: Vec<LinkedNoteSummary>,
+    pub steps: Vec<TodoStepDto>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -258,9 +338,13 @@ pub struct CreateTodoRequest {
     #[serde(default)]
     pub category_id: Option<String>,
     #[serde(default)]
+    pub group_id: Option<String>,
+    #[serde(default)]
     pub tag_ids: Option<Vec<String>>,
     #[serde(default)]
     pub linked_note_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub steps: Option<Vec<InlineStepInput>>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -273,14 +357,16 @@ pub struct UpdateTodoRequest {
     pub status: Option<String>,
     #[serde(default)]
     pub priority: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub due_at: Option<Option<i64>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub remind_at: Option<Option<i64>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub repeat_rule: Option<Option<String>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub category_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub group_id: Option<Option<String>>,
     #[serde(default)]
     pub is_archived: Option<bool>,
     #[serde(default)]

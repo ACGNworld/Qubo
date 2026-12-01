@@ -88,6 +88,32 @@ export interface TodoCategory {
   created_at: number;
 }
 
+export interface TodoGroup {
+  id: string;
+  category_id: string | null;
+  name: string;
+  sort_order: number;
+  is_collapsed: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface TodoStep {
+  id: string;
+  todo_id: string;
+  title: string;
+  is_done: boolean;
+  sort_order: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface InlineStepInput {
+  title: string;
+  is_done?: boolean;
+  sort_order?: number;
+}
+
 export type TodoStatus = 'pending' | 'done';
 
 export interface Todo {
@@ -100,6 +126,7 @@ export interface Todo {
   remind_at: number | null;
   repeat_rule: string | null;
   category_id: string | null;
+  group_id: string | null;
   is_archived: boolean;
   version: number;
   completed_at: number | null;
@@ -108,6 +135,7 @@ export interface Todo {
   updated_at: number;
   tags: Tag[];
   linked_notes: LinkedNoteSummary[];
+  steps: TodoStep[];
 }
 
 export interface Attachment {

@@ -97,6 +97,14 @@ pub fn build_app(state: AppState) -> Router {
             patch(routes::todos::update_category).delete(routes::todos::delete_category),
         )
         .route(
+            "/todo-groups",
+            get(routes::todos::list_groups).post(routes::todos::create_group),
+        )
+        .route(
+            "/todo-groups/{id}",
+            patch(routes::todos::update_group).delete(routes::todos::delete_group),
+        )
+        .route(
             "/todos",
             get(routes::todos::list_todos).post(routes::todos::create_todo),
         )
@@ -105,6 +113,11 @@ pub fn build_app(state: AppState) -> Router {
             get(routes::todos::get_todo)
                 .patch(routes::todos::update_todo)
                 .delete(routes::todos::delete_todo),
+        )
+        .route("/todos/{id}/steps", post(routes::todos::create_step))
+        .route(
+            "/todos/{id}/steps/{step_id}",
+            patch(routes::todos::update_step).delete(routes::todos::delete_step),
         )
         .route("/search", get(routes::search::search_all))
         .route(

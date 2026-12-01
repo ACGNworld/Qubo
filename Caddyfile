@@ -1,0 +1,4 @@
+{$SITE_ADDRESS::80} {
+	encode gzip zstd
+	reverse_proxy mytodo:8080
+}

@@ -1,0 +1,20 @@
+# Runtime data & local secrets
+data/
+.env
+*.db
+*.db-shm
+*.db-wal
+
+# Rust
+backend/target/
+**/*.rs.bk
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/

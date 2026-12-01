@@ -1,0 +1,34 @@
+services:
+  mytodo:
+    build: .
+    container_name: mytodo-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BIND_ADDR: "0.0.0.0:8080"
+      DATA_DIR: "/app/data"
+      STATIC_DIR: "/app/frontend/dist"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: mytodo-caddy
+    restart: unless-stopped
+    depends_on:
+      - mytodo
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:-:80}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy_data:/data
+      - ./data/caddy_config:/config

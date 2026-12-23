@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, time::Duration};
 
 use axum::{
     extract::{Path, Query, State},
@@ -21,6 +21,7 @@ use crate::{
         PublicDriveItemDto, PublicDriveListResponse, PublicDriveShareDto, VerifyDriveShareRequest,
         VerifyDriveShareResponse,
     },
+    rate_limit::extract_client_ip,
     routes::drive::{
         build_and_stream_zip_response, collect_zip_entries, stream_drive_file_response,
     },
@@ -498,8 +499,20 @@ pub async fn get_public_drive_share(
 pub async fn verify_public_drive_share(
     State(state): State<AppState>,
     Path(token): Path<String>,
+    headers: HeaderMap,
     Json(req): Json<VerifyDriveShareRequest>,
 ) -> AppResult<Response> {
+    let client_ip = extract_client_ip(&headers);
+    if let Err(retry) = state.rate_limiter.check(
+        &format!("share_verify:{client_ip}:{token}"),
+        10,
+        Duration::from_secs(60),
+    ) {
+        return Err(AppError::too_many_requests(format!(
+            "Too many verification attempts. Please retry in {retry} seconds."
+        )));
+    }
+
     let row = resolve_valid_drive_share(&state, &token).await?;
 
     if let Some(ref pwd_hash) = row.password_hash {

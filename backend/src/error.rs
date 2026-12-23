@@ -25,6 +25,7 @@ pub enum AppError {
     NotFound(String),
     Conflict(String),
     PayloadTooLarge(String),
+    TooManyRequests(String),
     Internal(String),
 }
 
@@ -44,6 +45,9 @@ impl AppError {
     pub fn conflict(msg: impl Into<String>) -> Self {
         Self::Conflict(msg.into())
     }
+    pub fn too_many_requests(msg: impl Into<String>) -> Self {
+        Self::TooManyRequests(msg.into())
+    }
     pub fn internal(msg: impl Into<String>) -> Self {
         Self::Internal(msg.into())
     }
@@ -58,6 +62,7 @@ impl IntoResponse for AppError {
             Self::NotFound(m) => (StatusCode::NOT_FOUND, "NOT_FOUND", m),
             Self::Conflict(m) => (StatusCode::CONFLICT, "CONFLICT", m),
             Self::PayloadTooLarge(m) => (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE", m),
+            Self::TooManyRequests(m) => (StatusCode::TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", m),
             Self::Internal(m) => {
                 tracing::error!(error = %m, "Internal server error");
                 (

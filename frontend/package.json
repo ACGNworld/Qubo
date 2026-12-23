@@ -2,6 +2,12 @@
   "name": "qubo-frontend",
   "private": true,
   "version": "0.1.0",
+  "license": "MPL-2.0",
+  "description": "Lightweight self-hosted multi-user notes, todos, and cloud drive web & PWA client",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ACGNworld/Qubo.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

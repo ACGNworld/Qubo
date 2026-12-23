@@ -2,6 +2,10 @@
 name = "qubo-backend"
 version = "0.1.0"
 edition = "2024"
+description = "Lightweight self-hosted multi-user notes, todos, and cloud drive backend"
+license = "MPL-2.0"
+repository = "https://github.com/ACGNworld/Qubo"
+homepage = "https://github.com/ACGNworld/Qubo"
 
 [lib]
 name = "qubo_backend"

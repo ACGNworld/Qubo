@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use chrono::Utc;
+use rand::{distributions::Alphanumeric, rngs::OsRng, Rng};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
     SqlitePool,
@@ -68,14 +69,28 @@ async fn bootstrap_data(
         .await?;
 
     if user_count.0 == 0 {
-        if config.admin_password == "admin123456" {
-            tracing::warn!(
-                "Initializing default admin '{}' with the built-in placeholder password. Please change it immediately or set ADMIN_PASSWORD.",
-                config.admin_username
-            );
-        }
+        let (initial_password, generated) = match config.admin_password.as_deref() {
+            Some(pwd) if !pwd.trim().is_empty() => {
+                if matches!(pwd, "admin123456" | "change_me_please" | "password" | "123456") {
+                    tracing::warn!(
+                        "Initializing admin '{}' with a weak placeholder ADMIN_PASSWORD. Please change it immediately!",
+                        config.admin_username
+                    );
+                }
+                (pwd.to_string(), false)
+            }
+            _ => {
+                let random_pwd: String = OsRng
+                    .sample_iter(&Alphanumeric)
+                    .take(16)
+                    .map(char::from)
+                    .collect();
+                (random_pwd, true)
+            }
+        };
+
         let user_id = Uuid::new_v4().to_string();
-        let password_hash = hash_password(&config.admin_password)
+        let password_hash = hash_password(&initial_password)
             .map_err(|e| format!("Failed to hash initial admin password: {e:?}"))?;
 
         sqlx::query(
@@ -98,7 +113,19 @@ async fn bootstrap_data(
         .execute(pool)
         .await?;
 
-        tracing::info!("Initialized admin user '{}'", config.admin_username);
+        if generated {
+            tracing::warn!(
+                "\n================================================================\n\
+                 Initialized admin user '{}' with a generated random password:\n\
+                 \n    {}\n\n\
+                 Please sign in and change it immediately (or set ADMIN_PASSWORD).\n\
+                 ================================================================",
+                config.admin_username,
+                initial_password
+            );
+        } else {
+            tracing::info!("Initialized admin user '{}'", config.admin_username);
+        }
     }
 
     Ok(())

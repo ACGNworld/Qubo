@@ -15,7 +15,7 @@ async fn test_app() -> (axum::Router, TempDir) {
         data_dir: tmp.path().to_path_buf(),
         static_dir: None,
         admin_username: "admin".to_string(),
-        admin_password: "secret_admin_password".to_string(),
+        admin_password: Some("secret_admin_password".to_string()),
         allow_register_default: false,
         cookie_secure: false,
         max_upload_bytes: 5 * 1024 * 1024,
@@ -23,7 +23,7 @@ async fn test_app() -> (axum::Router, TempDir) {
         default_drive_quota_bytes: 100 * 1024 * 1024,
     };
     let pool = init_pool(&config).await.expect("init pool");
-    let state = AppState { pool, config };
+    let state = AppState::new(pool, config);
     (build_app(state), tmp)
 }
 

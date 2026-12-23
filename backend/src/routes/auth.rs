@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::{
     extract::State,
     http::{header, HeaderMap, StatusCode},
@@ -17,6 +19,7 @@ use crate::{
         AuthConfigResponse, AuthResponse, ChangePasswordRequest, LoginRequest, OkResponse,
         RegisterRequest, UserInfo,
     },
+    rate_limit::extract_client_ip,
     state::AppState,
 };
 
@@ -113,6 +116,17 @@ pub async fn login(
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> AppResult<Response> {
+    let client_ip = extract_client_ip(&headers);
+    if let Err(retry) =
+        state
+            .rate_limiter
+            .check(&format!("login:{client_ip}"), 15, Duration::from_secs(60))
+    {
+        return Err(AppError::too_many_requests(format!(
+            "Too many login attempts. Please try again in {retry} seconds."
+        )));
+    }
+
     let username = req.username.trim();
     if username.is_empty() || req.password.is_empty() {
         return Err(AppError::bad_request("Username and password are required"));
@@ -160,6 +174,17 @@ pub async fn register(
     headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> AppResult<Response> {
+    let client_ip = extract_client_ip(&headers);
+    if let Err(retry) = state.rate_limiter.check(
+        &format!("register:{client_ip}"),
+        8,
+        Duration::from_secs(60),
+    ) {
+        return Err(AppError::too_many_requests(format!(
+            "Too many registration attempts. Please try again in {retry} seconds."
+        )));
+    }
+
     if !is_register_allowed(&state).await? {
         return Err(AppError::forbidden("Public registration is disabled"));
     }

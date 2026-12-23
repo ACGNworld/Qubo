@@ -15,10 +15,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = AppConfig::from_env();
     let pool = init_pool(&config).await?;
-    let state = AppState {
-        pool,
-        config: config.clone(),
-    };
+    let state = AppState::new(pool, config.clone());
 
     qubo_backend::scheduler::spawn_background_worker(state.clone());
 

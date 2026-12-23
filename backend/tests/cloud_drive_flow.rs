@@ -18,7 +18,7 @@ async fn test_app() -> (axum::Router, TempDir) {
         data_dir: tmp.path().to_path_buf(),
         static_dir: None,
         admin_username: "admin".to_string(),
-        admin_password: "secret_admin_password".to_string(),
+        admin_password: Some("secret_admin_password".to_string()),
         allow_register_default: true,
         cookie_secure: false,
         max_upload_bytes: 5 * 1024 * 1024,
@@ -26,7 +26,7 @@ async fn test_app() -> (axum::Router, TempDir) {
         default_drive_quota_bytes: 50 * 1024 * 1024,
     };
     let pool = init_pool(&config).await.expect("init pool");
-    let state = AppState { pool, config };
+    let state = AppState::new(pool, config);
     (build_app(state), tmp)
 }
 
@@ -701,4 +701,57 @@ async fn cloud_drive_end_to_end_flow() {
         .collect();
     // Only html_id should remain on disk
     assert_eq!(remaining_files.len(), 1);
+}
+
+#[tokio::test]
+async fn security_headers_rate_limiting_and_random_admin_password() {
+    // 1. Verify random admin password works cleanly when ADMIN_PASSWORD is None
+    let tmp = TempDir::new().expect("create temp dir");
+    let config = AppConfig {
+        bind_addr: "127.0.0.1:0".to_string(),
+        data_dir: tmp.path().to_path_buf(),
+        static_dir: None,
+        admin_username: "admin".to_string(),
+        admin_password: None,
+        allow_register_default: false,
+        cookie_secure: false,
+        max_upload_bytes: 5 * 1024 * 1024,
+        max_drive_upload_bytes: 10 * 1024 * 1024,
+        default_drive_quota_bytes: 50 * 1024 * 1024,
+    };
+    let pool = init_pool(&config).await.expect("init pool");
+    let state = AppState::new(pool, config);
+    let app = build_app(state);
+
+    // 2. Verify security response headers on health endpoint
+    let (st, hdrs, _) = req_raw(&app, "GET", "/api/v1/health", None, &[], None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        hdrs.get("x-frame-options").unwrap().to_str().unwrap(),
+        "SAMEORIGIN"
+    );
+    assert_eq!(
+        hdrs.get("referrer-policy").unwrap().to_str().unwrap(),
+        "strict-origin-when-cross-origin"
+    );
+
+    // 3. Verify hardcoded weak default password 'admin123456' is rejected and brute force triggers 429
+    let mut hit_429 = false;
+    for _ in 0..17 {
+        let (st, _, _) = req_raw(
+            &app,
+            "POST",
+            "/api/v1/auth/login",
+            None,
+            &[("X-Forwarded-For", "203.0.113.42")],
+            Some(json!({"username": "admin", "password": "admin123456"})),
+        )
+        .await;
+        if st == StatusCode::TOO_MANY_REQUESTS {
+            hit_429 = true;
+            break;
+        }
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+    }
+    assert!(hit_429, "Expected 429 Too Many Requests on repeated login failures");
 }

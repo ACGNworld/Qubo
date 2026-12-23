@@ -6,7 +6,7 @@ pub struct AppConfig {
     pub data_dir: PathBuf,
     pub static_dir: Option<PathBuf>,
     pub admin_username: String,
-    pub admin_password: String,
+    pub admin_password: Option<String>,
     pub allow_register_default: bool,
     pub cookie_secure: bool,
     pub max_upload_bytes: usize,
@@ -42,8 +42,8 @@ impl AppConfig {
 
         let admin_password = std::env::var("ADMIN_PASSWORD")
             .ok()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "admin123456".to_string());
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
 
         let allow_register_default = std::env::var("ALLOW_REGISTER")
             .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))

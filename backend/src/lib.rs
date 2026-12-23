@@ -5,6 +5,7 @@ pub mod error;
 pub mod markdown;
 pub mod models;
 pub mod openapi;
+pub mod rate_limit;
 pub mod recurrence;
 pub mod routes;
 pub mod scheduler;
@@ -12,7 +13,10 @@ pub mod search;
 pub mod state;
 
 use axum::{
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, Request},
+    http::{header, HeaderName, HeaderValue},
+    middleware::{self, Next},
+    response::Response,
     routing::{delete, get, patch, post, put},
     Json, Router,
 };
@@ -26,6 +30,28 @@ use crate::{openapi::ApiDoc, state::AppState};
 
 async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
     Json(ApiDoc::openapi())
+}
+
+async fn security_headers(req: Request, next: Next) -> Response {
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers
+        .entry(HeaderName::from_static("x-frame-options"))
+        .or_insert(HeaderValue::from_static("SAMEORIGIN"));
+    headers
+        .entry(HeaderName::from_static("referrer-policy"))
+        .or_insert(HeaderValue::from_static(
+            "strict-origin-when-cross-origin",
+        ));
+    headers
+        .entry(HeaderName::from_static("permissions-policy"))
+        .or_insert(HeaderValue::from_static(
+            "camera=(), microphone=(), geolocation=()",
+        ));
+    headers
+        .entry(header::X_CONTENT_TYPE_OPTIONS)
+        .or_insert(HeaderValue::from_static("nosniff"));
+    resp
 }
 
 pub fn build_app(state: AppState) -> Router {
@@ -236,6 +262,7 @@ pub fn build_app(state: AppState) -> Router {
     let mut app = Router::new()
         .nest("/api/v1", api_router)
         .with_state(state.clone())
+        .layer(middleware::from_fn(security_headers))
         .layer(TraceLayer::new_for_http());
 
     if let Some(ref static_dir) = state.config.static_dir {

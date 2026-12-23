@@ -1,4 +1,4 @@
-# MyTodo · 轻量自托管笔记、待办与文件云盘
+# Qubo · 轻量自托管笔记、待办与文件云盘
 
 基于 **Rust (`axum` + `sqlx` + SQLite WAL/FTS5)** 与 **Vue 3 (`Vite` + `TypeScript` + `Tailwind CSS` + `CodeMirror 6` + PWA)** 构建的轻量多用户笔记、待办与文件云盘一体化效率工具。
 
@@ -73,6 +73,6 @@ docker compose up -d --build
 3. 查看运行状态与日志：
 ```bash
 docker compose ps
-docker compose logs -f mytodo
+docker compose logs -f qubo
 ```
 > 数据持久化在 `./data` 目录（含 `app.db`、`uploads/` 与 `drive/`），日常只需定期备份 `./data` 即可。可在 `.env` 中配置 `MAX_DRIVE_UPLOAD_MB`（单文件上传上限，默认 500 MB）与 `DEFAULT_DRIVE_QUOTA_MB`（默认单用户配额，默认 5120 MB，0 为不限）。若需在 Windows/Linux/Android 上使用 PWA 安装与浏览器通知，建议配置域名启用 Caddy 自动 HTTPS。

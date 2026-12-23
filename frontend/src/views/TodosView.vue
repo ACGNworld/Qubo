@@ -33,7 +33,7 @@ import type { InlineStepInput, NoteTask, Todo, TodoGroup } from '@/types/api';
 
 type GroupByMode = 'group' | 'priority' | 'due' | 'flat';
 
-const GROUP_MODE_STORAGE_KEY = 'mytodo_todo_group_mode';
+const GROUP_MODE_STORAGE_KEY = 'qubo_todo_group_mode';
 
 const route = useRoute();
 const router = useRouter();

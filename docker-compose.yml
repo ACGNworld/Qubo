@@ -1,7 +1,7 @@
 services:
-  mytodo:
+  qubo:
     build: .
-    container_name: mytodo-app
+    container_name: qubo-app
     restart: unless-stopped
     env_file:
       - .env
@@ -19,10 +19,10 @@ services:
 
   caddy:
     image: caddy:2-alpine
-    container_name: mytodo-caddy
+    container_name: qubo-caddy
     restart: unless-stopped
     depends_on:
-      - mytodo
+      - qubo
     ports:
       - "80:80"
       - "443:443"

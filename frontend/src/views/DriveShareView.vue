@@ -158,7 +158,7 @@ function getIcon(item: Pick<PublicDriveItem, 'item_type' | 'mime_type' | 'name'>
           <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-white text-xs font-bold">
             <HardDrive class="h-4 w-4" />
           </span>
-          <span>MyTodo · 云盘外链分享</span>
+          <span>Qubo · 云盘外链分享</span>
         </div>
 
         <button

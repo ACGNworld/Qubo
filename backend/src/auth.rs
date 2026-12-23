@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{error::AppError, state::AppState};
 
-pub const SESSION_COOKIE_NAME: &str = "mytodo_session";
+pub const SESSION_COOKIE_NAME: &str = "qubo_session";
 pub const SESSION_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
 pub fn hash_password(password: &str) -> Result<String, AppError> {

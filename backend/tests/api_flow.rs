@@ -3,7 +3,7 @@ use axum::{
     http::{header, Request, StatusCode},
 };
 use http_body_util::BodyExt;
-use mytodo_backend::{build_app, config::AppConfig, db::init_pool, state::AppState};
+use qubo_backend::{build_app, config::AppConfig, db::init_pool, state::AppState};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -69,7 +69,7 @@ async fn multi_user_isolation_and_core_crud_flow() {
 
     let (st, spec) = req_json(&app, "GET", "/api/v1/openapi.json", None, None).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(spec["info"]["title"], "MyTodo & Notes API");
+    assert_eq!(spec["info"]["title"], "Qubo API");
 
     let (st, cfg) = req_json(&app, "GET", "/api/v1/auth/config", None, None).await;
     assert_eq!(st, StatusCode::OK);
@@ -104,7 +104,7 @@ async fn multi_user_isolation_and_core_crud_flow() {
         .to_str()
         .unwrap()
         .to_string();
-    assert!(set_cookie.contains("mytodo_session="));
+    assert!(set_cookie.contains("qubo_session="));
     let login_val = json_body(login_resp).await;
     let admin_token = login_val["token"].as_str().unwrap().to_string();
 
@@ -267,7 +267,7 @@ async fn multi_user_isolation_and_core_crud_flow() {
     assert_eq!(st, StatusCode::NOT_FOUND);
 
     // 7. Attachment upload + isolation check
-    let boundary = "----mytodoboundary123";
+    let boundary = "----quboboundary123";
     let multipart_body = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"hello.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--{boundary}--\r\n"
     );

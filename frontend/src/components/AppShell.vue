@@ -85,10 +85,10 @@ async function handleLogout() {
             <div
               class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white font-bold shadow-xs"
             >
-              M
+              Q
             </div>
             <span class="hidden lg:inline font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              MyTodo
+              Qubo
             </span>
           </div>
         </div>

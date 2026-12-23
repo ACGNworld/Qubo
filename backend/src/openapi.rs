@@ -21,7 +21,7 @@ impl Modify for SecurityAddon {
             );
             components.add_security_scheme(
                 "cookie_auth",
-                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("mytodo_session"))),
+                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("qubo_session"))),
             );
         }
     }
@@ -30,9 +30,9 @@ impl Modify for SecurityAddon {
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "MyTodo & Notes API",
+        title = "Qubo API",
         version = "0.1.0",
-        description = "Lightweight self-hosted multi-user notes & todos API"
+        description = "Lightweight self-hosted multi-user notes, todos & cloud drive API"
     ),
     modifiers(&SecurityAddon),
     paths(

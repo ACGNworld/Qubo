@@ -177,7 +177,7 @@ pub async fn export_zip(
     }
 
     let bytes = buffer.into_inner();
-    let filename = format!("mytodo-export-{}.zip", Utc::now().format("%Y%m%d"));
+    let filename = format!("qubo-export-{}.zip", Utc::now().format("%Y%m%d"));
     let mut resp = Response::new(Body::from(bytes));
     *resp.status_mut() = StatusCode::OK;
     let headers = resp.headers_mut();

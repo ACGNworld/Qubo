@@ -4,7 +4,7 @@ use axum::{
 };
 use chrono::Utc;
 use http_body_util::BodyExt;
-use mytodo_backend::{build_app, config::AppConfig, db::init_pool, state::AppState};
+use qubo_backend::{build_app, config::AppConfig, db::init_pool, state::AppState};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use tower::ServiceExt;

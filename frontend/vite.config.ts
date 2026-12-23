@@ -12,9 +12,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
-        name: 'MyTodo · 笔记与待办',
-        short_name: 'MyTodo',
-        description: '轻量自托管多端笔记与待办应用',
+        name: 'Qubo · 笔记、待办与云盘',
+        short_name: 'Qubo',
+        description: '轻量自托管多端笔记、待办与文件云盘应用',
         theme_color: '#2563eb',
         background_color: '#f8fafc',
         display: 'standalone',

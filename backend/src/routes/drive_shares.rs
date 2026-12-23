@@ -86,7 +86,7 @@ impl From<DriveShareJoinedRow> for DriveShareDto {
 
 fn compute_share_access_token(row: &DriveShareJoinedRow) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(b"mytodo-drive-share-v1:");
+    hasher.update(b"qubo-drive-share-v1:");
     hasher.update(row.id.as_bytes());
     hasher.update(b":");
     hasher.update(row.share_token.as_bytes());

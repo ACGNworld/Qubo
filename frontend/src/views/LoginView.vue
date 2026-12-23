@@ -46,12 +46,12 @@ async function handleSubmit() {
         <div
           class="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white text-lg font-bold shadow-xs"
         >
-          M
+          Q
         </div>
         <h1 class="text-xl font-semibold text-slate-900 dark:text-slate-100">
-          {{ mode === 'register' ? '注册账号' : '登录 MyTodo' }}
+          {{ mode === 'register' ? '注册账号' : '登录 Qubo' }}
         </h1>
-        <p class="text-xs text-slate-500 dark:text-slate-400">轻量自托管多端笔记与待办</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400">轻量自托管多端笔记、待办与文件云盘</p>
       </div>
 
       <div

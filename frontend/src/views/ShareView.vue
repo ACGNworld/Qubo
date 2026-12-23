@@ -34,9 +34,9 @@ onMounted(async () => {
       <div class="mx-auto max-w-3xl px-4 py-3 flex items-center justify-between">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-white text-xs font-bold">
-            M
+            Q
           </span>
-          <span>MyTodo · 只读分享</span>
+          <span>Qubo · 只读分享</span>
         </div>
 
         <button

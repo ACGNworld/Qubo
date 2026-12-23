@@ -102,7 +102,7 @@ const hasAnyLinks = computed(
 );
 
 function draftStorageKey(noteId: string) {
-  return `mytodo_note_draft_${noteId}`;
+  return `qubo_note_draft_${noteId}`;
 }
 
 async function loadNoteLinks(noteId: string) {

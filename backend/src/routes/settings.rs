@@ -107,7 +107,7 @@ pub async fn test_notification(
     Json(req): Json<TestNotificationRequest>,
 ) -> AppResult<Json<OkResponse>> {
     let settings = load_user_settings(&state.pool, &auth_user.user_id).await;
-    let title = "MyTodo 测试提醒";
+    let title = "Qubo 测试提醒";
     let body = "如果你看到这条消息，说明通知通道配置成功。";
 
     let res = match req.channel.as_str() {

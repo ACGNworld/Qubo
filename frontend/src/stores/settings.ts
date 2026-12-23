@@ -3,7 +3,7 @@ import { ref } from 'vue';
 import { api } from '@/api/client';
 import type { DueReminder, ThemeMode, UserSettings } from '@/types/api';
 
-const THEME_STORAGE_KEY = 'mytodo_theme_mode';
+const THEME_STORAGE_KEY = 'qubo_theme_mode';
 
 function applyThemeClass(mode: ThemeMode) {
   if (typeof document === 'undefined') return;

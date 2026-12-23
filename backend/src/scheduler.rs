@@ -53,7 +53,7 @@ pub async fn send_bark(url: &str, title: &str, body: &str) -> Result<(), String>
         .json(&json!({
             "title": title,
             "body": if body.is_empty() { title } else { body },
-            "group": "MyTodo"
+            "group": "Qubo"
         }))
         .send()
         .await
@@ -122,7 +122,7 @@ pub async fn send_smtp(
             .trim()
             .parse()
             .map_err(|e| format!("Invalid to email: {e}"))?)
-        .subject(format!("[MyTodo 提醒] {title}"))
+        .subject(format!("[Qubo 提醒] {title}"))
         .header(ContentType::TEXT_PLAIN)
         .body(if body.is_empty() {
             title.to_string()

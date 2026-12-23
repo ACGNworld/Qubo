@@ -9,7 +9,7 @@ export class ApiError extends Error {
   }
 }
 
-const TOKEN_STORAGE_KEY = 'mytodo_auth_token';
+const TOKEN_STORAGE_KEY = 'qubo_auth_token';
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_STORAGE_KEY);

@@ -19,7 +19,7 @@ RUN cargo build --release
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=backend-builder /app/backend/target/release/mytodo-backend /app/mytodo-backend
+COPY --from=backend-builder /app/backend/target/release/qubo-backend /app/qubo-backend
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
 ENV BIND_ADDR=0.0.0.0:8080
@@ -29,4 +29,4 @@ ENV STATIC_DIR=/app/frontend/dist
 EXPOSE 8080
 VOLUME ["/app/data"]
 
-CMD ["/app/mytodo-backend"]
+CMD ["/app/qubo-backend"]

@@ -1,14 +1,14 @@
 [package]
-name = "mytodo-backend"
+name = "qubo-backend"
 version = "0.1.0"
 edition = "2024"
 
 [lib]
-name = "mytodo_backend"
+name = "qubo_backend"
 path = "src/lib.rs"
 
 [[bin]]
-name = "mytodo-backend"
+name = "qubo-backend"
 path = "src/main.rs"
 
 [dependencies]

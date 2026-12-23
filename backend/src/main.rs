@@ -1,4 +1,4 @@
-use mytodo_backend::{build_app, config::AppConfig, db::init_pool, state::AppState};
+use qubo_backend::{build_app, config::AppConfig, db::init_pool, state::AppState};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -8,7 +8,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,mytodo_backend=debug,tower_http=info".into()),
+                .unwrap_or_else(|_| "info,qubo_backend=debug,tower_http=info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
@@ -20,7 +20,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config: config.clone(),
     };
 
-    mytodo_backend::scheduler::spawn_background_worker(state.clone());
+    qubo_backend::scheduler::spawn_background_worker(state.clone());
 
     let app = build_app(state);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;

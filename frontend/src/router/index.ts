@@ -6,15 +6,19 @@ import TodosView from '@/views/TodosView.vue';
 import TrashView from '@/views/TrashView.vue';
 import SettingsView from '@/views/SettingsView.vue';
 import ShareView from '@/views/ShareView.vue';
+import DriveView from '@/views/DriveView.vue';
+import DriveShareView from '@/views/DriveShareView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     { path: '/share/:token', name: 'share', component: ShareView, meta: { public: true } },
+    { path: '/drive-share/:token', name: 'drive-share', component: DriveShareView, meta: { public: true } },
     { path: '/', redirect: '/notes' },
     { path: '/notes', name: 'notes', component: NotesView },
     { path: '/todos', name: 'todos', component: TodosView },
+    { path: '/drive', name: 'drive', component: DriveView },
     { path: '/trash', name: 'trash', component: TrashView },
     { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/notes' },
@@ -22,7 +26,7 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
-  if (to.name === 'share') {
+  if (to.name === 'share' || to.name === 'drive-share') {
     return true;
   }
   const auth = useAuthStore();

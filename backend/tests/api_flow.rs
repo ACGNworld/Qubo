@@ -19,6 +19,8 @@ async fn test_app() -> (axum::Router, TempDir) {
         allow_register_default: false,
         cookie_secure: false,
         max_upload_bytes: 5 * 1024 * 1024,
+        max_drive_upload_bytes: 20 * 1024 * 1024,
+        default_drive_quota_bytes: 100 * 1024 * 1024,
     };
     let pool = init_pool(&config).await.expect("init pool");
     let state = AppState { pool, config };

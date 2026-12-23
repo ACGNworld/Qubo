@@ -186,8 +186,15 @@ pub fn extract_wiki_links(md: &str) -> (Vec<String>, Vec<String>) {
 }
 
 pub fn extract_attachment_ids(md: &str) -> HashSet<String> {
+    extract_prefixed_ids(md, "/api/v1/attachments/")
+}
+
+pub fn extract_drive_file_ids(md: &str) -> HashSet<String> {
+    extract_prefixed_ids(md, "/api/v1/drive/files/")
+}
+
+fn extract_prefixed_ids(md: &str, prefix: &str) -> HashSet<String> {
     let mut ids = HashSet::new();
-    let prefix = "/api/v1/attachments/";
     let mut rest = md;
 
     while let Some(pos) = rest.find(prefix) {

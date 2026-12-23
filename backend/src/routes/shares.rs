@@ -1,6 +1,6 @@
 use axum::{
-    extract::{Path, State},
-    http::StatusCode,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
     response::Response,
     Json,
 };
@@ -10,9 +10,12 @@ use uuid::Uuid;
 use crate::{
     auth::{generate_token, AuthUser},
     error::{AppError, AppResult},
-    markdown::extract_attachment_ids,
+    markdown::{extract_attachment_ids, extract_drive_file_ids},
     models::{CreateShareRequest, NoteShareDto, OkResponse, PublicShareNoteDto},
-    routes::attachments::serve_attachment_response,
+    routes::{
+        attachments::serve_attachment_response,
+        drive::{stream_drive_file_response, DriveContentQuery},
+    },
     state::AppState,
 };
 
@@ -217,10 +220,15 @@ pub async fn get_public_share(
     let (_user_id, _note_id, title, content_md, updated_at, expires_at) =
         resolve_valid_share(&state, &token).await?;
 
-    let rewritten_md = content_md.replace(
-        "/api/v1/attachments/",
-        &format!("/api/v1/public/shares/{token}/attachments/"),
-    );
+    let rewritten_md = content_md
+        .replace(
+            "/api/v1/attachments/",
+            &format!("/api/v1/public/shares/{token}/attachments/"),
+        )
+        .replace(
+            "/api/v1/drive/files/",
+            &format!("/api/v1/public/shares/{token}/drive-files/"),
+        );
 
     Ok(Json(PublicShareNoteDto {
         title: if title.is_empty() {
@@ -268,4 +276,61 @@ pub async fn get_public_share_attachment(
         row.ok_or_else(|| AppError::not_found("Attachment not found"))?;
 
     serve_attachment_response(&state, &filename, &storage_path, &mime_type).await
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/public/shares/{token}/drive-files/{file_id}/content",
+    params(
+        ("token" = String, Path, description = "Share token"),
+        ("file_id" = String, Path, description = "Drive file ID"),
+        DriveContentQuery
+    ),
+    responses((status = 200, description = "Shared note referenced drive file stream")),
+    tag = "Shares"
+)]
+pub async fn get_public_share_drive_file(
+    State(state): State<AppState>,
+    Path((token, file_id)): Path<(String, String)>,
+    Query(query): Query<DriveContentQuery>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    let (user_id, _note_id, _title, content_md, _updated_at, _expires_at) =
+        resolve_valid_share(&state, &token).await?;
+
+    let referenced_ids = extract_drive_file_ids(&content_md);
+    if !referenced_ids.contains(&file_id) {
+        return Err(AppError::not_found(
+            "Drive file not referenced by shared note",
+        ));
+    }
+
+    let row: Option<(String, String, Option<String>, String, String)> = sqlx::query_as(
+        "SELECT item_type, name, storage_path, mime_type, sha256
+         FROM drive_items WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+    )
+    .bind(&file_id)
+    .bind(&user_id)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    let (item_type, name, storage_path, mime_type, sha256) =
+        row.ok_or_else(|| AppError::not_found("Drive file not found"))?;
+    if item_type != "file" {
+        return Err(AppError::bad_request("Cannot stream a folder"));
+    }
+    let storage_path =
+        storage_path.ok_or_else(|| AppError::not_found("Drive file storage missing"))?;
+
+    stream_drive_file_response(
+        &state,
+        &name,
+        &storage_path,
+        &mime_type,
+        &sha256,
+        &headers,
+        query.disposition.as_deref(),
+        query.preview.as_deref(),
+    )
+    .await
 }

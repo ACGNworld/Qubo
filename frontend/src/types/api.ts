@@ -5,6 +5,8 @@ export interface UserInfo {
   username: string;
   role: UserRole;
   is_active: boolean;
+  storage_quota_bytes?: number | null;
+  storage_used_bytes?: number;
   created_at: number;
   updated_at: number;
 }
@@ -63,10 +65,21 @@ export interface LinkedTodoSummary {
   due_at: number | null;
 }
 
+export interface LinkedDriveItemSummary {
+  id: string;
+  parent_id: string | null;
+  item_type: 'folder' | 'file';
+  name: string;
+  mime_type: string;
+  size: number;
+  updated_at: number;
+}
+
 export interface NoteLinksResponse {
   outgoing_notes: LinkedNoteSummary[];
   incoming_notes: LinkedNoteSummary[];
   linked_todos: LinkedTodoSummary[];
+  linked_drive_items: LinkedDriveItemSummary[];
 }
 
 export interface NoteTask {
@@ -135,6 +148,7 @@ export interface Todo {
   updated_at: number;
   tags: Tag[];
   linked_notes: LinkedNoteSummary[];
+  linked_drive_items: LinkedDriveItemSummary[];
   steps: TodoStep[];
 }
 
@@ -149,10 +163,11 @@ export interface Attachment {
 
 export interface SystemSettings {
   allow_register: boolean;
+  default_drive_quota_bytes: number;
 }
 
 export interface SearchResultItem {
-  entity_type: 'note' | 'todo';
+  entity_type: 'note' | 'todo' | 'drive';
   id: string;
   title: string;
   snippet: string;
@@ -161,15 +176,22 @@ export interface SearchResultItem {
   priority: number | null;
   updated_at: number;
   tags: Tag[];
+  parent_id?: string | null;
+  item_type?: 'folder' | 'file';
+  mime_type?: string;
+  size?: number;
 }
 
 export interface TrashItem {
-  entity_type: 'note' | 'todo';
+  entity_type: 'note' | 'todo' | 'drive';
   id: string;
   title: string;
   snippet: string;
   deleted_at: number;
   updated_at: number;
+  item_type?: 'folder' | 'file';
+  mime_type?: string;
+  size?: number;
 }
 
 export interface NoteShare {
@@ -219,4 +241,105 @@ export interface DueReminder {
 export interface OrphanCleanupResult {
   deleted_count: number;
   freed_bytes: number;
+}
+
+// ==================== Cloud Drive ====================
+
+export type DriveItemType = 'folder' | 'file';
+
+export interface DriveItem {
+  id: string;
+  parent_id: string | null;
+  item_type: DriveItemType;
+  name: string;
+  mime_type: string;
+  size: number;
+  sha256: string;
+  has_share: boolean;
+  deleted_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface DriveBreadcrumb {
+  id: string;
+  name: string;
+}
+
+export interface DriveListResponse {
+  parent_id: string | null;
+  breadcrumbs: DriveBreadcrumb[];
+  items: DriveItem[];
+}
+
+export interface DriveFolderTreeNode {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface DriveQuota {
+  used_bytes: number;
+  active_bytes: number;
+  trash_bytes: number;
+  quota_bytes: number;
+  is_custom_quota: boolean;
+  file_count: number;
+  folder_count: number;
+  max_upload_bytes: number;
+}
+
+export interface DriveShare {
+  id: string;
+  item_id: string;
+  item_name: string;
+  item_type: DriveItemType;
+  item_size: number;
+  item_mime_type: string;
+  share_token: string;
+  has_password: boolean;
+  expires_at: number | null;
+  download_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface DriveItemDetail {
+  item: DriveItem;
+  breadcrumbs: DriveBreadcrumb[];
+  share: DriveShare | null;
+  linked_notes: LinkedNoteSummary[];
+  linked_todos: LinkedTodoSummary[];
+}
+
+export interface PublicDriveShare {
+  share_token: string;
+  item_id: string;
+  item_type: DriveItemType;
+  name: string;
+  mime_type: string;
+  size: number;
+  updated_at: number;
+  expires_at: number | null;
+  download_count: number;
+  requires_password: boolean;
+  verified: boolean;
+}
+
+export interface PublicDriveItem {
+  id: string;
+  parent_id: string | null;
+  item_type: DriveItemType;
+  name: string;
+  mime_type: string;
+  size: number;
+  updated_at: number;
+}
+
+export interface PublicDriveListResponse {
+  folder_id: string;
+  breadcrumbs: DriveBreadcrumb[];
+  items: PublicDriveItem[];
 }

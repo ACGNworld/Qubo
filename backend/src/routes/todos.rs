@@ -72,6 +72,7 @@ impl TodoRow {
         self,
         tags: Vec<TagDto>,
         linked_notes: Vec<LinkedNoteSummary>,
+        linked_drive_items: Vec<crate::models::LinkedDriveItemSummary>,
         steps: Vec<TodoStepDto>,
     ) -> TodoDto {
         TodoDto {
@@ -93,6 +94,7 @@ impl TodoRow {
             updated_at: self.updated_at,
             tags,
             linked_notes,
+            linked_drive_items,
             steps,
         }
     }
@@ -325,11 +327,13 @@ async fn fetch_todo_dto(pool: &SqlitePool, user_id: &str, todo_id: &str) -> AppR
     let ids = [row.id.clone()];
     let mut tags_map = load_tags_map(pool, "todo_tags", "todo_id", &ids).await?;
     let mut links_map = load_linked_notes_map(pool, &ids).await?;
+    let mut drive_links_map = crate::routes::drive::load_todo_linked_drive_items_map(pool, &ids).await?;
     let mut steps_map = load_steps_map(pool, &ids).await?;
     let tags = tags_map.remove(&row.id).unwrap_or_default();
     let linked_notes = links_map.remove(&row.id).unwrap_or_default();
+    let linked_drive_items = drive_links_map.remove(&row.id).unwrap_or_default();
     let steps = steps_map.remove(&row.id).unwrap_or_default();
-    Ok(row.into_dto(tags, linked_notes, steps))
+    Ok(row.into_dto(tags, linked_notes, linked_drive_items, steps))
 }
 
 #[utoipa::path(
@@ -820,6 +824,8 @@ pub async fn list_todos(
     let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
     let mut tags_map = load_tags_map(&state.pool, "todo_tags", "todo_id", &ids).await?;
     let mut links_map = load_linked_notes_map(&state.pool, &ids).await?;
+    let mut drive_links_map =
+        crate::routes::drive::load_todo_linked_drive_items_map(&state.pool, &ids).await?;
     let mut steps_map = load_steps_map(&state.pool, &ids).await?;
 
     let result = rows
@@ -827,8 +833,9 @@ pub async fn list_todos(
         .map(|row| {
             let tags = tags_map.remove(&row.id).unwrap_or_default();
             let linked_notes = links_map.remove(&row.id).unwrap_or_default();
+            let linked_drive_items = drive_links_map.remove(&row.id).unwrap_or_default();
             let steps = steps_map.remove(&row.id).unwrap_or_default();
-            row.into_dto(tags, linked_notes, steps)
+            row.into_dto(tags, linked_notes, linked_drive_items, steps)
         })
         .collect();
 
@@ -935,6 +942,16 @@ pub async fn create_todo(
 
     if let Some(ref note_ids) = req.linked_note_ids {
         sync_todo_linked_notes(&mut tx, &id, &auth_user.user_id, note_ids).await?;
+    }
+
+    if let Some(ref drive_ids) = req.linked_drive_item_ids {
+        crate::routes::drive::sync_todo_linked_drive_items_tx(
+            &mut tx,
+            &id,
+            &auth_user.user_id,
+            drive_ids,
+        )
+        .await?;
     }
 
     if let Some(ref steps) = req.steps {
@@ -1152,6 +1169,16 @@ pub async fn update_todo(
         sync_todo_linked_notes(&mut tx, &id, &auth_user.user_id, note_ids).await?;
     }
 
+    if let Some(ref drive_ids) = req.linked_drive_item_ids {
+        crate::routes::drive::sync_todo_linked_drive_items_tx(
+            &mut tx,
+            &id,
+            &auth_user.user_id,
+            drive_ids,
+        )
+        .await?;
+    }
+
     refresh_todo_fts_tx(&mut tx, &auth_user.user_id, &id).await?;
 
     // Auto-spawn next recurring instance on first transition pending -> done
@@ -1215,6 +1242,16 @@ pub async fn update_todo(
                     .execute(&mut *tx)
                     .await?;
                 }
+
+                sqlx::query(
+                    "INSERT OR IGNORE INTO todo_drive_links (user_id, todo_id, drive_item_id, created_at)
+                     SELECT user_id, ?, drive_item_id, ? FROM todo_drive_links WHERE todo_id = ?",
+                )
+                .bind(&next_id)
+                .bind(now)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
 
                 // Clone steps with is_done reset to 0
                 let prev_steps: Vec<(String, i64)> = sqlx::query_as(

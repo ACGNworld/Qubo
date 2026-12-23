@@ -7,7 +7,11 @@ use crate::{
     auth::AuthUser,
     error::{AppError, AppResult},
     models::{OkResponse, TrashItemDto, TrashRestoreRequest},
-    routes::{notes::sync_note_derived_data, todos::refresh_todo_fts_tx},
+    routes::{
+        drive::{purge_all_trashed_drive_items, purge_drive_item_and_files, restore_drive_item_tx},
+        notes::sync_note_derived_data,
+        todos::refresh_todo_fts_tx,
+    },
     state::AppState,
 };
 
@@ -38,6 +42,15 @@ pub async fn list_trash(
     .fetch_all(&state.pool)
     .await?;
 
+    let drive_items: Vec<(String, String, String, String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT id, item_type, name, mime_type, size, deleted_at, updated_at
+         FROM drive_items
+         WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_root_id IS NULL",
+    )
+    .bind(&auth_user.user_id)
+    .fetch_all(&state.pool)
+    .await?;
+
     let mut items: Vec<TrashItemDto> = notes
         .into_iter()
         .map(|(id, title, body, deleted_at, updated_at)| TrashItemDto {
@@ -51,6 +64,9 @@ pub async fn list_trash(
             snippet: body.chars().take(100).collect(),
             deleted_at,
             updated_at,
+            item_type: None,
+            mime_type: None,
+            size: None,
         })
         .chain(
             todos
@@ -62,6 +78,33 @@ pub async fn list_trash(
                     snippet: body.chars().take(100).collect(),
                     deleted_at,
                     updated_at,
+                    item_type: None,
+                    mime_type: None,
+                    size: None,
+                }),
+        )
+        .chain(
+            drive_items
+                .into_iter()
+                .map(|(id, item_type, name, mime_type, size, deleted_at, updated_at)| {
+                    let snippet = if item_type == "folder" {
+                        "云盘文件夹".to_string()
+                    } else if mime_type.is_empty() {
+                        "云盘文件".to_string()
+                    } else {
+                        mime_type.clone()
+                    };
+                    TrashItemDto {
+                        entity_type: "drive".to_string(),
+                        id,
+                        title: name,
+                        snippet,
+                        deleted_at,
+                        updated_at,
+                        item_type: Some(item_type),
+                        mime_type: Some(mime_type),
+                        size: Some(size),
+                    }
                 }),
         )
         .collect();
@@ -125,9 +168,12 @@ pub async fn restore_trash_item(
 
             refresh_todo_fts_tx(&mut tx, &auth_user.user_id, &req.id).await?;
         }
+        "drive" => {
+            restore_drive_item_tx(&mut tx, &auth_user.user_id, &req.id).await?;
+        }
         _ => {
             return Err(AppError::bad_request(
-                "entity_type must be 'note' or 'todo'",
+                "entity_type must be 'note', 'todo', or 'drive'",
             ));
         }
     }
@@ -169,9 +215,10 @@ pub async fn purge_trash_item(
                 .await?
                 .rows_affected()
         }
+        "drive" => purge_drive_item_and_files(&state, &auth_user.user_id, &id).await?,
         _ => {
             return Err(AppError::bad_request(
-                "entity_type must be 'note' or 'todo'",
+                "entity_type must be 'note', 'todo', or 'drive'",
             ));
         }
     };
@@ -204,6 +251,7 @@ pub async fn empty_trash(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    purge_all_trashed_drive_items(&state, &auth_user.user_id).await?;
 
     Ok(Json(OkResponse { ok: true }))
 }

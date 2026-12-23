@@ -263,6 +263,13 @@ pub async fn purge_expired_trash(pool: &SqlitePool) {
         .await;
 }
 
+pub async fn purge_expired_trash_all(state: &AppState) {
+    purge_expired_trash(&state.pool).await;
+    let cutoff = Utc::now().timestamp_millis() - TRASH_RETENTION_DAYS * DAY_MS;
+    crate::routes::drive::purge_expired_drive_trash(state, cutoff).await;
+    crate::routes::drive::cleanup_stale_tmp_files(&state.config.drive_dir()).await;
+}
+
 pub fn spawn_background_worker(state: AppState) {
     tokio::spawn(async move {
         let mut reminder_tick = tokio::time::interval(Duration::from_secs(30));
@@ -273,7 +280,7 @@ pub fn spawn_background_worker(state: AppState) {
                     check_and_dispatch_reminders(&state.pool).await;
                 }
                 _ = cleanup_tick.tick() => {
-                    purge_expired_trash(&state.pool).await;
+                    purge_expired_trash_all(&state).await;
                 }
             }
         }

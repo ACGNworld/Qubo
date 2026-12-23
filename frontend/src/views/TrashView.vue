@@ -1,12 +1,20 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
-import { Trash2, RotateCcw, FileText, CheckSquare } from 'lucide-vue-next';
+import { computed, onMounted, ref } from 'vue';
+import { Trash2, RotateCcw, FileText, CheckSquare, HardDrive, Folder } from 'lucide-vue-next';
 import AppShell from '@/components/AppShell.vue';
 import { api } from '@/api/client';
 import type { TrashItem } from '@/types/api';
+import { formatBytes } from '@/utils/drive';
 
 const items = ref<TrashItem[]>([]);
+const filterType = ref<'all' | 'note' | 'todo' | 'drive'>('all');
 const loading = ref(false);
+
+const filteredItems = computed(() =>
+  filterType.value === 'all'
+    ? items.value
+    : items.value.filter((x) => x.entity_type === filterType.value),
+);
 
 async function loadTrash() {
   loading.value = true;
@@ -48,7 +56,7 @@ async function emptyTrash() {
           <div>
             <h1 class="text-xl font-semibold text-slate-900 dark:text-slate-100">回收站</h1>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              已删除的笔记与待办会在此保留 30 天，到期后自动彻底清理。
+              已删除的笔记、待办与云盘文件会在此保留 30 天，到期后自动彻底清理并释放磁盘空间。
             </p>
           </div>
 
@@ -63,6 +71,29 @@ async function emptyTrash() {
           </button>
         </div>
 
+        <!-- Type Filter Tabs -->
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <button
+            v-for="tab in [
+              { id: 'all', label: '全部' },
+              { id: 'note', label: '笔记' },
+              { id: 'todo', label: '待办' },
+              { id: 'drive', label: '云盘' },
+            ]"
+            :key="tab.id"
+            type="button"
+            @click="filterType = tab.id as 'all' | 'note' | 'todo' | 'drive'"
+            class="rounded-lg px-3 py-1.5 font-medium cursor-pointer"
+            :class="
+              filterType === tab.id
+                ? 'bg-blue-600 text-white'
+                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+            "
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+
         <div
           v-if="loading"
           class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-xs text-slate-400"
@@ -71,7 +102,7 @@ async function emptyTrash() {
         </div>
 
         <div
-          v-else-if="items.length === 0"
+          v-else-if="filteredItems.length === 0"
           class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center text-sm text-slate-400"
         >
           回收站空空如也
@@ -82,23 +113,47 @@ async function emptyTrash() {
           class="divide-y divide-slate-100 dark:divide-slate-800 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
         >
           <div
-            v-for="item in items"
+            v-for="item in filteredItems"
             :key="`${item.entity_type}-${item.id}`"
             class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
           >
             <div class="flex items-start gap-3 min-w-0 flex-1">
               <component
-                :is="item.entity_type === 'note' ? FileText : CheckSquare"
+                :is="
+                  item.entity_type === 'note'
+                    ? FileText
+                    : item.entity_type === 'todo'
+                      ? CheckSquare
+                      : item.item_type === 'folder'
+                        ? Folder
+                        : HardDrive
+                "
                 class="mt-0.5 h-4.5 w-4.5 shrink-0"
-                :class="item.entity_type === 'note' ? 'text-blue-600' : 'text-emerald-600'"
+                :class="
+                  item.entity_type === 'note'
+                    ? 'text-blue-600'
+                    : item.entity_type === 'todo'
+                      ? 'text-emerald-600'
+                      : item.item_type === 'folder'
+                        ? 'text-amber-500'
+                        : 'text-indigo-600'
+                "
               />
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
                   <span class="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                     {{ item.title }}
                   </span>
-                  <span class="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-500">
-                    {{ item.entity_type === 'note' ? '笔记' : '待办' }}
+                  <span class="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-500 shrink-0">
+                    {{
+                      item.entity_type === 'note'
+                        ? '笔记'
+                        : item.entity_type === 'todo'
+                          ? '待办'
+                          : item.item_type === 'folder'
+                            ? '云盘文件夹'
+                            : `云盘 · ${formatBytes(item.size ?? 0)}`
+                    }}
                   </span>
                 </div>
                 <p v-if="item.snippet" class="text-xs text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">

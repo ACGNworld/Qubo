@@ -12,10 +12,10 @@ use uuid::Uuid;
 use crate::{
     auth::AuthUser,
     error::{AppError, AppResult},
-    markdown::{extract_wiki_links, parse_tasks},
+    markdown::{extract_drive_file_ids, extract_wiki_links, parse_tasks},
     models::{
-        CreateNoteRequest, LinkedNoteSummary, LinkedTodoSummary, NoteDto, NoteLinksResponse,
-        OkResponse, TagDto, UpdateNoteRequest,
+        CreateNoteRequest, LinkedDriveItemSummary, LinkedNoteSummary, LinkedTodoSummary, NoteDto,
+        NoteLinksResponse, OkResponse, TagDto, UpdateNoteRequest,
     },
     routes::{load_tags_map, sync_entity_tags},
     search::{delete_fts_tx, upsert_fts_tx},
@@ -82,6 +82,11 @@ pub(crate) async fn sync_note_derived_data(
         .await?;
 
     sqlx::query("DELETE FROM note_todo_links WHERE note_id = ? AND link_type = 'note_mention'")
+        .bind(note_id)
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query("DELETE FROM note_drive_links WHERE note_id = ?")
         .bind(note_id)
         .execute(&mut **tx)
         .await?;
@@ -160,6 +165,29 @@ pub(crate) async fn sync_note_derived_data(
             .bind(user_id)
             .bind(note_id)
             .bind(todo_id)
+            .bind(now)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+
+    // 2.5 Sync `/api/v1/drive/files/{id}` links
+    for drive_id in extract_drive_file_ids(content_md) {
+        let target: Option<(String,)> = sqlx::query_as(
+            "SELECT id FROM drive_items WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+        )
+        .bind(&drive_id)
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some((valid_id,)) = target {
+            sqlx::query(
+                "INSERT OR IGNORE INTO note_drive_links (user_id, note_id, drive_item_id, created_at)
+                 VALUES (?, ?, ?, ?)",
+            )
+            .bind(user_id)
+            .bind(note_id)
+            .bind(valid_id)
             .bind(now)
             .execute(&mut **tx)
             .await?;
@@ -544,6 +572,18 @@ pub async fn get_note_links(
     .fetch_all(&state.pool)
     .await?;
 
+    let drive_rows: Vec<(String, Option<String>, String, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT d.id, d.parent_id, d.item_type, d.name, d.mime_type, d.size, d.updated_at
+         FROM note_drive_links l
+         JOIN drive_items d ON d.id = l.drive_item_id
+         WHERE l.note_id = ? AND d.user_id = ? AND d.deleted_at IS NULL
+         ORDER BY d.name COLLATE NOCASE ASC",
+    )
+    .bind(&id)
+    .bind(&auth_user.user_id)
+    .fetch_all(&state.pool)
+    .await?;
+
     Ok(Json(NoteLinksResponse {
         outgoing_notes: outgoing_rows
             .into_iter()
@@ -570,6 +610,22 @@ pub async fn get_note_links(
                 priority,
                 due_at,
             })
+            .collect(),
+        linked_drive_items: drive_rows
+            .into_iter()
+            .map(
+                |(id, parent_id, item_type, name, mime_type, size, updated_at)| {
+                    LinkedDriveItemSummary {
+                        id,
+                        parent_id,
+                        item_type,
+                        name,
+                        mime_type,
+                        size,
+                        updated_at,
+                    }
+                },
+            )
             .collect(),
     }))
 }

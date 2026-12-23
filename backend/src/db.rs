@@ -12,6 +12,7 @@ use crate::{auth::hash_password, config::AppConfig};
 pub async fn init_pool(config: &AppConfig) -> Result<SqlitePool, Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&config.data_dir)?;
     std::fs::create_dir_all(config.uploads_dir())?;
+    std::fs::create_dir_all(config.drive_dir())?;
 
     let options = SqliteConnectOptions::new()
         .filename(config.db_path())
@@ -50,6 +51,14 @@ async fn bootstrap_data(
         "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('allow_register', ?, ?)",
     )
     .bind(allow_val)
+    .bind(now)
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('default_drive_quota_bytes', ?, ?)",
+    )
+    .bind(config.default_drive_quota_bytes.to_string())
     .bind(now)
     .execute(pool)
     .await?;

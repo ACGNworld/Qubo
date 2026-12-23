@@ -27,6 +27,7 @@ struct UserRow {
     password_hash: String,
     role: String,
     is_active: i64,
+    storage_quota_bytes: Option<i64>,
     created_at: i64,
     updated_at: i64,
 }
@@ -38,6 +39,8 @@ impl From<UserRow> for UserInfo {
             username: r.username,
             role: r.role,
             is_active: r.is_active != 0,
+            storage_quota_bytes: r.storage_quota_bytes,
+            storage_used_bytes: 0,
             created_at: r.created_at,
             updated_at: r.updated_at,
         }
@@ -116,7 +119,7 @@ pub async fn login(
     }
 
     let user_row: Option<UserRow> = sqlx::query_as(
-        "SELECT id, username, password_hash, role, is_active, created_at, updated_at
+        "SELECT id, username, password_hash, role, is_active, storage_quota_bytes, created_at, updated_at
          FROM users WHERE username = ?",
     )
     .bind(username)
@@ -202,6 +205,8 @@ pub async fn register(
         username: username.to_string(),
         role: "user".to_string(),
         is_active: true,
+        storage_quota_bytes: None,
+        storage_used_bytes: 0,
         created_at: now,
         updated_at: now,
     };
@@ -227,13 +232,21 @@ pub async fn me(
     auth_user: AuthUser,
 ) -> AppResult<Json<UserInfo>> {
     let row: UserRow = sqlx::query_as(
-        "SELECT id, username, password_hash, role, is_active, created_at, updated_at
+        "SELECT id, username, password_hash, role, is_active, storage_quota_bytes, created_at, updated_at
          FROM users WHERE id = ?",
     )
     .bind(&auth_user.user_id)
     .fetch_one(&state.pool)
     .await?;
-    Ok(Json(row.into()))
+    let mut info: UserInfo = row.into();
+    let (used,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(size), 0) FROM drive_items WHERE user_id = ? AND item_type = 'file'",
+    )
+    .bind(&auth_user.user_id)
+    .fetch_one(&state.pool)
+    .await?;
+    info.storage_used_bytes = used;
+    Ok(Json(info))
 }
 
 #[utoipa::path(

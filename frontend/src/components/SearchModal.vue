@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { Search, FileText, CheckSquare, X } from 'lucide-vue-next';
+import { Search, FileText, CheckSquare, HardDrive, Folder, X } from 'lucide-vue-next';
 import { api } from '@/api/client';
 import { useMetaStore } from '@/stores/meta';
 import type { SearchResultItem } from '@/types/api';
+import { formatBytes } from '@/utils/drive';
 
 const props = defineProps<{
   open: boolean;
@@ -18,7 +19,7 @@ const router = useRouter();
 const meta = useMetaStore();
 
 const query = ref('');
-const entityType = ref<'all' | 'note' | 'todo'>('all');
+const entityType = ref<'all' | 'note' | 'todo' | 'drive'>('all');
 const tagId = ref('');
 const includeArchived = ref(false);
 const results = ref<SearchResultItem[]>([]);
@@ -94,8 +95,15 @@ async function openResult(item: SearchResultItem) {
   emit('close');
   if (item.entity_type === 'note') {
     await router.push({ path: '/notes', query: { note_id: item.id, archived: item.is_archived ? '1' : undefined } });
-  } else {
+  } else if (item.entity_type === 'todo') {
     await router.push({ path: '/todos', query: { todo_id: item.id, archived: item.is_archived ? '1' : undefined } });
+  } else if (item.item_type === 'folder') {
+    await router.push({ path: '/drive', query: { folder: item.id } });
+  } else {
+    await router.push({
+      path: '/drive',
+      query: { folder: item.parent_id ?? undefined, preview: item.id },
+    });
   }
 }
 </script>
@@ -116,7 +124,7 @@ async function openResult(item: SearchResultItem) {
           ref="inputRef"
           v-model="query"
           type="text"
-          placeholder="全局搜索笔记标题、正文或待办（支持中文分词）..."
+          placeholder="全局搜索笔记、待办或云盘文件（支持中文分词）..."
           class="flex-1 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
         />
         <button
@@ -138,10 +146,11 @@ async function openResult(item: SearchResultItem) {
               { id: 'all', label: '全部' },
               { id: 'note', label: '笔记' },
               { id: 'todo', label: '待办' },
+              { id: 'drive', label: '云盘' },
             ]"
             :key="opt.id"
             type="button"
-            @click="entityType = opt.id as 'all' | 'note' | 'todo'"
+            @click="entityType = opt.id as 'all' | 'note' | 'todo' | 'drive'"
             class="rounded-md px-2.5 py-1 font-medium cursor-pointer"
             :class="
               entityType === opt.id
@@ -188,9 +197,25 @@ async function openResult(item: SearchResultItem) {
           class="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-blue-50/60 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
         >
           <component
-            :is="item.entity_type === 'note' ? FileText : CheckSquare"
+            :is="
+              item.entity_type === 'note'
+                ? FileText
+                : item.entity_type === 'todo'
+                  ? CheckSquare
+                  : item.item_type === 'folder'
+                    ? Folder
+                    : HardDrive
+            "
             class="mt-0.5 h-4 w-4 shrink-0"
-            :class="item.entity_type === 'note' ? 'text-blue-600' : 'text-emerald-600'"
+            :class="
+              item.entity_type === 'note'
+                ? 'text-blue-600'
+                : item.entity_type === 'todo'
+                  ? 'text-emerald-600'
+                  : item.item_type === 'folder'
+                    ? 'text-amber-500'
+                    : 'text-indigo-600'
+            "
           />
           <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center gap-2">
@@ -198,6 +223,12 @@ async function openResult(item: SearchResultItem) {
                 class="text-sm font-medium text-slate-900 dark:text-slate-100 truncate"
                 v-html="highlight(item.title)"
               />
+              <span
+                v-if="item.entity_type === 'drive'"
+                class="rounded bg-indigo-50 dark:bg-indigo-950 px-1.5 py-0.5 text-[10px] text-indigo-600 dark:text-indigo-300 shrink-0"
+              >
+                {{ item.item_type === 'folder' ? '云盘文件夹' : formatBytes(item.size ?? 0) }}
+              </span>
               <span
                 v-if="item.is_archived"
                 class="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-500"

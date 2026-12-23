@@ -1,6 +1,6 @@
-# MyTodo · 轻量自托管笔记与待办
+# MyTodo · 轻量自托管笔记、待办与文件云盘
 
-基于 **Rust (`axum` + `sqlx` + SQLite WAL/FTS5)** 与 **Vue 3 (`Vite` + `TypeScript` + `Tailwind CSS` + `CodeMirror 6` + PWA)** 构建的轻量多用户笔记与待办一体化效率工具。
+基于 **Rust (`axum` + `sqlx` + SQLite WAL/FTS5)** 与 **Vue 3 (`Vite` + `TypeScript` + `Tailwind CSS` + `CodeMirror 6` + PWA)** 构建的轻量多用户笔记、待办与文件云盘一体化效率工具。
 
 ## 已实现功能总览
 
@@ -20,7 +20,13 @@
 - **中文全文检索（`Ctrl/⌘+K`）**：基于 `jieba-rs` 中文分词 + SQLite FTS5，支持按类型（笔记/待办）、标签、是否包含归档组合筛选并高亮命中结果。
 - **归档与回收站**：笔记与待办支持归档及软删除进入回收站，支持一键还原、彻底删除、清空回收站（并每小时自动清理超 30 天条目）。
 
-### 4. 到期提醒、外观与数据管理
+### 4. 轻量文件云盘与全链路联动
+- **独立存储与多级目录树**：文件独立存储于 `data/drive/<user_id>/`（与笔记附件隔离），支持多级文件夹树、拖拽/多文件流式上传、列表/网格视图、批量移动、批量 ZIP 打包下载与云盘回收站（30 天自动清理并释放磁盘）。
+- **在线预览与 HTTP Range**：支持图片缩放/旋转/切换、PDF 预览、纯文本/Markdown/代码高亮预览及音视频 `206 Partial Content` 拖拽播放，并防止 SVG/HTML 同源内联执行。
+- **外链分享与空间配额**：支持文件与文件夹只读外链（可选过期时间与 Argon2 哈希提取码、文件夹浏览与 ZIP 下载）；支持单用户空间配额统计与管理员自定义配额。
+- **笔记/待办/搜索联动**：支持在 Markdown 笔记中一键插入云盘文件（支持公开笔记安全透传）、在待办中关联云盘文件，并同步进入 `Ctrl/⌘+K` 中文全文搜索。
+
+### 5. 到期提醒、外观与数据管理
 - **多通道提醒**：支持浏览器 Web Notification 轮询弹窗、Bark 推送、通用 Webhook（POST JSON）与 SMTP 邮件提醒，支持按用户独立配置提前提醒时间及测试推送。
 - **外观与数据**：支持跟随系统 / 浅色 / 暗色模式切换、一键导出全量数据为 `.zip`（含目录结构 `.md` 笔记、`todos.json`/`todos.md` 与附件），以及扫描并清理孤立附件。
 
@@ -69,4 +75,4 @@ docker compose up -d --build
 docker compose ps
 docker compose logs -f mytodo
 ```
-> 数据持久化在 `./data` 目录（含 `app.db` 与 `uploads/`），日常只需定期备份 `./data` 即可。若需在 Windows/Linux/Android 上使用 PWA 安装与浏览器通知，建议配置域名启用 Caddy 自动 HTTPS。
+> 数据持久化在 `./data` 目录（含 `app.db`、`uploads/` 与 `drive/`），日常只需定期备份 `./data` 即可。可在 `.env` 中配置 `MAX_DRIVE_UPLOAD_MB`（单文件上传上限，默认 500 MB）与 `DEFAULT_DRIVE_QUOTA_MB`（默认单用户配额，默认 5120 MB，0 为不限）。若需在 Windows/Linux/Android 上使用 PWA 安装与浏览器通知，建议配置域名启用 Caddy 自动 HTTPS。

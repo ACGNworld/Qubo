@@ -10,6 +10,8 @@ use crate::{
 pub mod admin;
 pub mod attachments;
 pub mod auth;
+pub mod drive;
+pub mod drive_shares;
 pub mod export;
 pub mod folders;
 pub mod health;

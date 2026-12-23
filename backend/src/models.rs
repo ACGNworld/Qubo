@@ -16,6 +16,10 @@ pub struct UserInfo {
     pub username: String,
     pub role: String,
     pub is_active: bool,
+    #[serde(default)]
+    pub storage_quota_bytes: Option<i64>,
+    #[serde(default)]
+    pub storage_used_bytes: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -68,16 +72,22 @@ pub struct AdminUpdateUserRequest {
     pub role: Option<String>,
     #[serde(default)]
     pub password: Option<String>,
+    /// Omitted = keep; null = inherit system default; 0 = unlimited; >0 = custom bytes
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub storage_quota_bytes: Option<Option<i64>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct SystemSettingsDto {
     pub allow_register: bool,
+    pub default_drive_quota_bytes: i64,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateSystemSettingsRequest {
     pub allow_register: bool,
+    #[serde(default)]
+    pub default_drive_quota_bytes: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
@@ -224,10 +234,22 @@ pub struct LinkedTodoSummary {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LinkedDriveItemSummary {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub item_type: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct NoteLinksResponse {
     pub outgoing_notes: Vec<LinkedNoteSummary>,
     pub incoming_notes: Vec<LinkedNoteSummary>,
     pub linked_todos: Vec<LinkedTodoSummary>,
+    pub linked_drive_items: Vec<LinkedDriveItemSummary>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -319,6 +341,7 @@ pub struct TodoDto {
     pub updated_at: i64,
     pub tags: Vec<TagDto>,
     pub linked_notes: Vec<LinkedNoteSummary>,
+    pub linked_drive_items: Vec<LinkedDriveItemSummary>,
     pub steps: Vec<TodoStepDto>,
 }
 
@@ -343,6 +366,8 @@ pub struct CreateTodoRequest {
     pub tag_ids: Option<Vec<String>>,
     #[serde(default)]
     pub linked_note_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub linked_drive_item_ids: Option<Vec<String>>,
     #[serde(default)]
     pub steps: Option<Vec<InlineStepInput>>,
 }
@@ -373,6 +398,8 @@ pub struct UpdateTodoRequest {
     pub tag_ids: Option<Vec<String>>,
     #[serde(default)]
     pub linked_note_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub linked_drive_item_ids: Option<Vec<String>>,
     #[serde(default)]
     pub expected_version: Option<i64>,
 }
@@ -405,6 +432,14 @@ pub struct SearchResultItem {
     pub priority: Option<i64>,
     pub updated_at: i64,
     pub tags: Vec<TagDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -415,6 +450,12 @@ pub struct TrashItemDto {
     pub snippet: String,
     pub deleted_at: i64,
     pub updated_at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -562,4 +603,168 @@ pub struct HealthResponse {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OkResponse {
     pub ok: bool,
+}
+
+// ==================== Cloud Drive DTOs ====================
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct DriveItemDto {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub item_type: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size: i64,
+    pub sha256: String,
+    pub has_share: bool,
+    pub deleted_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct DriveBreadcrumbDto {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DriveListResponse {
+    pub parent_id: Option<String>,
+    pub breadcrumbs: Vec<DriveBreadcrumbDto>,
+    pub items: Vec<DriveItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DriveFolderTreeNode {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DriveQuotaDto {
+    pub used_bytes: i64,
+    pub active_bytes: i64,
+    pub trash_bytes: i64,
+    /// 0 means unlimited
+    pub quota_bytes: i64,
+    pub is_custom_quota: bool,
+    pub file_count: i64,
+    pub folder_count: i64,
+    pub max_upload_bytes: usize,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CreateDriveFolderRequest {
+    pub name: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateDriveItemRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub parent_id: Option<Option<String>>,
+    /// "rename" (auto-rename on conflict) or "fail" (409 on conflict, default)
+    #[serde(default)]
+    pub conflict_policy: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct BatchMoveDriveRequest {
+    pub ids: Vec<String>,
+    #[serde(default)]
+    pub target_parent_id: Option<String>,
+    #[serde(default)]
+    pub conflict_policy: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct BatchIdsDriveRequest {
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DriveShareDto {
+    pub id: String,
+    pub item_id: String,
+    pub item_name: String,
+    pub item_type: String,
+    pub item_size: i64,
+    pub item_mime_type: String,
+    pub share_token: String,
+    pub has_password: bool,
+    pub expires_at: Option<i64>,
+    pub download_count: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CreateDriveShareRequest {
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    /// Omitted = keep existing password; null or "" = remove password; non-empty = set password
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub password: Option<Option<String>>,
+    #[serde(default)]
+    pub regenerate: Option<bool>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DriveItemDetailDto {
+    pub item: DriveItemDto,
+    pub breadcrumbs: Vec<DriveBreadcrumbDto>,
+    pub share: Option<DriveShareDto>,
+    pub linked_notes: Vec<LinkedNoteSummary>,
+    pub linked_todos: Vec<LinkedTodoSummary>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct VerifyDriveShareRequest {
+    pub password: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct VerifyDriveShareResponse {
+    pub ok: bool,
+    pub access_token: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PublicDriveShareDto {
+    pub share_token: String,
+    pub item_id: String,
+    pub item_type: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size: i64,
+    pub updated_at: i64,
+    pub expires_at: Option<i64>,
+    pub download_count: i64,
+    pub requires_password: bool,
+    pub verified: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PublicDriveItemDto {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub item_type: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PublicDriveListResponse {
+    pub folder_id: String,
+    pub breadcrumbs: Vec<DriveBreadcrumbDto>,
+    pub items: Vec<PublicDriveItemDto>,
 }

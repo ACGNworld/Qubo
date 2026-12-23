@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import {
   FileText,
   CheckSquare,
+  HardDrive,
   Trash2,
   Settings,
   LogOut,
@@ -26,7 +27,15 @@ const searchOpen = ref(false);
 const navItems = [
   { to: '/notes', label: '笔记', icon: FileText },
   { to: '/todos', label: '待办', icon: CheckSquare },
+  { to: '/drive', label: '云盘', icon: HardDrive },
   { to: '/trash', label: '回收站', icon: Trash2 },
+  { to: '/settings', label: '设置', icon: Settings },
+];
+
+const mobileNavItems = [
+  { to: '/notes', label: '笔记', icon: FileText },
+  { to: '/todos', label: '待办', icon: CheckSquare },
+  { to: '/drive', label: '云盘', icon: HardDrive },
   { to: '/settings', label: '设置', icon: Settings },
 ];
 
@@ -172,7 +181,7 @@ async function handleLogout() {
       class="md:hidden fixed bottom-0 inset-x-0 z-30 flex h-14 items-center justify-around border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs"
     >
       <router-link
-        v-for="item in navItems"
+        v-for="item in mobileNavItems"
         :key="item.to"
         :to="item.to"
         class="flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium transition-colors"

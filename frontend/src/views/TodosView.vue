@@ -334,6 +334,7 @@ async function handleSaveModal(payload: {
   group_id: string | null;
   tag_ids: string[];
   linked_note_ids: string[];
+  linked_drive_item_ids: string[];
   steps?: InlineStepInput[];
 }) {
   if (payload.id) {
@@ -348,6 +349,7 @@ async function handleSaveModal(payload: {
       group_id: payload.group_id,
       tag_ids: payload.tag_ids,
       linked_note_ids: payload.linked_note_ids,
+      linked_drive_item_ids: payload.linked_drive_item_ids,
     });
   } else {
     await todosStore.createTodo({
@@ -361,6 +363,7 @@ async function handleSaveModal(payload: {
       group_id: payload.group_id,
       tag_ids: payload.tag_ids,
       linked_note_ids: payload.linked_note_ids,
+      linked_drive_item_ids: payload.linked_drive_item_ids,
       steps: payload.steps,
     });
   }

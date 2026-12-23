@@ -10,10 +10,22 @@ import {
   ArrowUp,
   ArrowDown,
   ListChecks,
+  HardDrive,
 } from 'lucide-vue-next';
+import DrivePickerModal from '@/components/DrivePickerModal.vue';
+import DrivePreviewModal, { type PreviewableFile } from '@/components/DrivePreviewModal.vue';
 import { api } from '@/api/client';
 import { useTodosStore } from '@/stores/todos';
-import type { InlineStepInput, Note, Tag, Todo, TodoCategory, TodoGroup } from '@/types/api';
+import type {
+  DriveItem,
+  InlineStepInput,
+  LinkedDriveItemSummary,
+  Note,
+  Tag,
+  Todo,
+  TodoCategory,
+  TodoGroup,
+} from '@/types/api';
 
 const props = defineProps<{
   open: boolean;
@@ -41,6 +53,7 @@ const emit = defineEmits<{
       group_id: string | null;
       tag_ids: string[];
       linked_note_ids: string[];
+      linked_drive_item_ids: string[];
       steps?: InlineStepInput[];
     },
   ): void;
@@ -50,6 +63,10 @@ const emit = defineEmits<{
 
 const todosStore = useTodosStore();
 const availableNotes = ref<{ id: string; title: string }[]>([]);
+const linkedDriveItems = ref<LinkedDriveItemSummary[]>([]);
+const drivePickerOpen = ref(false);
+const drivePreviewOpen = ref(false);
+const drivePreviewFile = ref<PreviewableFile | null>(null);
 const newStepTitle = ref('');
 const draftSteps = ref<{ title: string; is_done: boolean }[]>([]);
 
@@ -130,6 +147,7 @@ watch(
       form.group_id = todo.group_id ?? '';
       form.tag_ids = todo.tags.map((t) => t.id);
       form.linked_note_ids = todo.linked_notes.map((n) => n.id);
+      linkedDriveItems.value = [...(todo.linked_drive_items ?? [])];
       draftSteps.value = [];
 
       const rule = todo.repeat_rule ?? '';
@@ -154,6 +172,7 @@ watch(
       form.group_id = props.defaultGroupId ?? '';
       form.tag_ids = [];
       form.linked_note_ids = [];
+      linkedDriveItems.value = [];
       draftSteps.value = [];
     }
   },
@@ -170,6 +189,26 @@ function toggleNoteLink(noteId: string) {
   const idx = form.linked_note_ids.indexOf(noteId);
   if (idx === -1) form.linked_note_ids.push(noteId);
   else form.linked_note_ids.splice(idx, 1);
+}
+
+function handlePickDriveFiles(files: DriveItem[]) {
+  for (const f of files) {
+    if (!linkedDriveItems.value.some((x) => x.id === f.id)) {
+      linkedDriveItems.value.push({
+        id: f.id,
+        parent_id: f.parent_id,
+        item_type: f.item_type,
+        name: f.name,
+        mime_type: f.mime_type,
+        size: f.size,
+        updated_at: f.updated_at,
+      });
+    }
+  }
+}
+
+function removeLinkedDriveItem(id: string) {
+  linkedDriveItems.value = linkedDriveItems.value.filter((x) => x.id !== id);
 }
 
 async function handleAddStep() {
@@ -262,6 +301,7 @@ function handleSubmit() {
     group_id: form.group_id || null,
     tag_ids: [...form.tag_ids],
     linked_note_ids: [...form.linked_note_ids],
+    linked_drive_item_ids: linkedDriveItems.value.map((d) => d.id),
     steps: props.todo
       ? undefined
       : draftSteps.value.map((s, idx) => ({
@@ -629,6 +669,56 @@ function handleSubmit() {
           </div>
         </div>
 
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
+              <HardDrive class="h-3.5 w-3.5" />
+              <span>关联云盘文件</span>
+            </label>
+            <button
+              type="button"
+              @click="drivePickerOpen = true"
+              class="text-xs text-blue-600 hover:underline cursor-pointer"
+            >
+              + 选择云盘文件
+            </button>
+          </div>
+          <div
+            v-if="linkedDriveItems.length > 0"
+            class="flex flex-wrap gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 p-2 bg-slate-50/50 dark:bg-slate-800/50"
+          >
+            <span
+              v-for="d in linkedDriveItems"
+              :key="d.id"
+              class="inline-flex items-center gap-1 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/60 px-2 py-0.5 text-xs text-indigo-700 dark:text-indigo-300"
+            >
+              <button
+                type="button"
+                @click="
+                  drivePreviewFile = {
+                    id: d.id,
+                    name: d.name,
+                    mime_type: d.mime_type,
+                    size: d.size,
+                    updated_at: d.updated_at,
+                  };
+                  drivePreviewOpen = true;
+                "
+                class="hover:underline truncate max-w-[180px] cursor-pointer"
+              >
+                {{ d.name }}
+              </button>
+              <button
+                type="button"
+                @click="removeLinkedDriveItem(d.id)"
+                class="text-indigo-400 hover:text-rose-500 cursor-pointer"
+              >
+                ×
+              </button>
+            </span>
+          </div>
+        </div>
+
         <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
           <div v-if="todo" class="flex items-center gap-2">
             <button
@@ -668,5 +758,19 @@ function handleSubmit() {
         </div>
       </form>
     </div>
+
+    <DrivePickerModal
+      :open="drivePickerOpen"
+      :multiple="true"
+      title="关联云盘文件到待办"
+      @close="drivePickerOpen = false"
+      @confirm="handlePickDriveFiles"
+    />
+
+    <DrivePreviewModal
+      :open="drivePreviewOpen"
+      :file="drivePreviewFile"
+      @close="drivePreviewOpen = false"
+    />
   </div>
 </template>

@@ -10,6 +10,8 @@ pub struct AppConfig {
     pub allow_register_default: bool,
     pub cookie_secure: bool,
     pub max_upload_bytes: usize,
+    pub max_drive_upload_bytes: usize,
+    pub default_drive_quota_bytes: i64,
 }
 
 impl AppConfig {
@@ -57,6 +59,18 @@ impl AppConfig {
             .filter(|&mb| mb > 0 && mb <= 200)
             .unwrap_or(20);
 
+        let max_drive_upload_mb: usize = std::env::var("MAX_DRIVE_UPLOAD_MB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&mb| mb > 0 && mb <= 4096)
+            .unwrap_or(500);
+
+        let default_drive_quota_mb: i64 = std::env::var("DEFAULT_DRIVE_QUOTA_MB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&mb| mb >= 0)
+            .unwrap_or(5120);
+
         Self {
             bind_addr,
             data_dir,
@@ -66,6 +80,8 @@ impl AppConfig {
             allow_register_default,
             cookie_secure,
             max_upload_bytes: max_upload_mb * 1024 * 1024,
+            max_drive_upload_bytes: max_drive_upload_mb * 1024 * 1024,
+            default_drive_quota_bytes: default_drive_quota_mb * 1024 * 1024,
         }
     }
 
@@ -75,5 +91,9 @@ impl AppConfig {
 
     pub fn uploads_dir(&self) -> PathBuf {
         self.data_dir.join("uploads")
+    }
+
+    pub fn drive_dir(&self) -> PathBuf {
+        self.data_dir.join("drive")
     }
 }

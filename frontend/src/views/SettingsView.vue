@@ -11,11 +11,14 @@ import {
   Sparkles,
   Palette,
   Send,
+  Trash2,
+  HardDrive,
 } from 'lucide-vue-next';
 import AppShell from '@/components/AppShell.vue';
 import { api, ApiError, getStoredToken } from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
+import { formatBytes } from '@/utils/drive';
 import type {
   Attachment,
   OrphanCleanupResult,
@@ -61,6 +64,7 @@ const storageMsg = ref('');
 // Admin state
 const users = ref<UserInfo[]>([]);
 const allowRegister = ref(false);
+const defaultQuotaMb = ref(5120);
 const newUsername = ref('');
 const newUserPassword = ref('');
 const newUserRole = ref<'user' | 'admin'>('user');
@@ -85,6 +89,7 @@ async function loadAllSettings() {
       ]);
       users.value = u;
       allowRegister.value = sys.allow_register;
+      defaultQuotaMb.value = Math.round((sys.default_drive_quota_bytes ?? 0) / (1024 * 1024));
     } catch {
       // ignore
     }
@@ -197,11 +202,64 @@ async function toggleAllowRegister() {
   try {
     const updated = await api.patch<SystemSettings>('/admin/settings', {
       allow_register: !allowRegister.value,
+      default_drive_quota_bytes: Math.max(0, Math.round(defaultQuotaMb.value)) * 1024 * 1024,
     });
     allowRegister.value = updated.allow_register;
     adminMsg.value = updated.allow_register ? '已开启公开注册' : '已关闭公开注册';
   } catch (err) {
     adminError.value = err instanceof ApiError ? err.message : '更新设置失败';
+  }
+}
+
+async function saveDefaultQuota() {
+  adminMsg.value = '';
+  adminError.value = '';
+  try {
+    const bytes = Math.max(0, Math.round(Number(defaultQuotaMb.value) || 0)) * 1024 * 1024;
+    const updated = await api.patch<SystemSettings>('/admin/settings', {
+      allow_register: allowRegister.value,
+      default_drive_quota_bytes: bytes,
+    });
+    defaultQuotaMb.value = Math.round(updated.default_drive_quota_bytes / (1024 * 1024));
+    adminMsg.value =
+      bytes === 0
+        ? '已将默认云盘配额设为不限制'
+        : `已将默认云盘配额更新为 ${formatBytes(updated.default_drive_quota_bytes)}`;
+  } catch (err) {
+    adminError.value = err instanceof ApiError ? err.message : '更新默认配额失败';
+  }
+}
+
+async function editUserQuota(u: UserInfo) {
+  const currentHint =
+    u.storage_quota_bytes == null
+      ? ''
+      : String(Math.round(u.storage_quota_bytes / (1024 * 1024)));
+  const input = window.prompt(
+    `设置用户「${u.username}」的云盘配额（单位 MB）：\n• 留空 = 继承系统默认配额\n• 输入 0 = 不限制空间\n• 输入正整数 = 自定义上限（如 10240 = 10 GB）`,
+    currentHint,
+  );
+  if (input === null) return;
+  adminMsg.value = '';
+  adminError.value = '';
+  try {
+    const trimmed = input.trim();
+    const quotaBytes =
+      trimmed === ''
+        ? null
+        : Math.max(0, Math.round(Number(trimmed))) * 1024 * 1024;
+    if (trimmed !== '' && !Number.isFinite(Number(trimmed))) {
+      adminError.value = '请输入合法的数字（单位 MB）';
+      return;
+    }
+    const updated = await api.patch<UserInfo>(`/admin/users/${u.id}`, {
+      storage_quota_bytes: quotaBytes,
+    });
+    const idx = users.value.findIndex((item) => item.id === u.id);
+    if (idx !== -1) users.value[idx] = updated;
+    adminMsg.value = `已更新 ${u.username} 的云盘配额`;
+  } catch (err) {
+    adminError.value = err instanceof ApiError ? err.message : '更新配额失败';
   }
 }
 
@@ -470,6 +528,14 @@ async function resetUserPassword(u: UserInfo) {
               <Sparkles class="h-4 w-4" />
               扫描孤立附件
             </button>
+
+            <router-link
+              to="/trash"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <Trash2 class="h-4 w-4" />
+              打开回收站
+            </router-link>
           </div>
 
           <div
@@ -588,6 +654,30 @@ async function resetUserPassword(u: UserInfo) {
             {{ adminError }}
           </div>
 
+          <!-- Global Default Drive Quota -->
+          <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 pt-4 text-xs">
+            <div class="flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
+              <HardDrive class="h-3.5 w-3.5 text-blue-600" />
+              <span>默认单用户云盘配额（MB，0 = 不限制）</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <input
+                v-model.number="defaultQuotaMb"
+                type="number"
+                min="0"
+                step="256"
+                class="w-28 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-sm focus:outline-none"
+              />
+              <button
+                type="button"
+                @click="saveDefaultQuota"
+                class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
+              >
+                保存配额
+              </button>
+            </div>
+          </div>
+
           <form @submit.prevent="handleCreateUser" class="space-y-2.5 border-t border-slate-100 dark:border-slate-800 pt-4">
             <div class="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
               <UserPlus class="h-3.5 w-3.5" />
@@ -648,9 +738,26 @@ async function resetUserPassword(u: UserInfo) {
                   >
                     {{ u.is_active ? '正常' : '已禁用' }}
                   </span>
+                  <span class="text-[11px] text-slate-400">
+                    云盘：{{ formatBytes(u.storage_used_bytes ?? 0) }} /
+                    {{
+                      u.storage_quota_bytes == null
+                        ? `默认(${defaultQuotaMb === 0 ? '不限' : formatBytes(defaultQuotaMb * 1024 * 1024)})`
+                        : u.storage_quota_bytes === 0
+                          ? '不限'
+                          : formatBytes(u.storage_quota_bytes)
+                    }}
+                  </span>
                 </div>
 
                 <div class="flex items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    @click="editUserQuota(u)"
+                    class="rounded border border-slate-200 dark:border-slate-700 px-2.5 py-1 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    配额
+                  </button>
                   <button
                     type="button"
                     @click="resetUserPassword(u)"

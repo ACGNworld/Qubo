@@ -13,7 +13,7 @@ use crate::{
         AdminCreateUserRequest, AdminUpdateUserRequest, SystemSettingsDto,
         UpdateSystemSettingsRequest, UserInfo,
     },
-    routes::auth::is_register_allowed,
+    routes::{auth::is_register_allowed, drive::get_default_drive_quota_bytes},
     state::AppState,
 };
 
@@ -23,6 +23,8 @@ struct AdminUserRow {
     username: String,
     role: String,
     is_active: i64,
+    storage_quota_bytes: Option<i64>,
+    storage_used_bytes: i64,
     created_at: i64,
     updated_at: i64,
 }
@@ -34,6 +36,8 @@ impl From<AdminUserRow> for UserInfo {
             username: r.username,
             role: r.role,
             is_active: r.is_active != 0,
+            storage_quota_bytes: r.storage_quota_bytes,
+            storage_used_bytes: r.storage_used_bytes,
             created_at: r.created_at,
             updated_at: r.updated_at,
         }
@@ -52,7 +56,11 @@ pub async fn list_users(
     AdminUser(_admin): AdminUser,
 ) -> AppResult<Json<Vec<UserInfo>>> {
     let rows: Vec<AdminUserRow> = sqlx::query_as(
-        "SELECT id, username, role, is_active, created_at, updated_at FROM users ORDER BY created_at ASC",
+        "SELECT u.id, u.username, u.role, u.is_active, u.storage_quota_bytes,
+                COALESCE((SELECT SUM(d.size) FROM drive_items d WHERE d.user_id = u.id AND d.item_type = 'file'), 0) AS storage_used_bytes,
+                u.created_at, u.updated_at
+         FROM users u
+         ORDER BY u.created_at ASC",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -122,6 +130,8 @@ pub async fn create_user(
             username: username.to_string(),
             role,
             is_active: true,
+            storage_quota_bytes: None,
+            storage_used_bytes: 0,
             created_at: now,
             updated_at: now,
         }),
@@ -144,7 +154,10 @@ pub async fn update_user(
     Json(req): Json<AdminUpdateUserRequest>,
 ) -> AppResult<Json<UserInfo>> {
     let existing: AdminUserRow = sqlx::query_as(
-        "SELECT id, username, role, is_active, created_at, updated_at FROM users WHERE id = ?",
+        "SELECT u.id, u.username, u.role, u.is_active, u.storage_quota_bytes,
+                COALESCE((SELECT SUM(d.size) FROM drive_items d WHERE d.user_id = u.id AND d.item_type = 'file'), 0) AS storage_used_bytes,
+                u.created_at, u.updated_at
+         FROM users u WHERE u.id = ?",
     )
     .bind(&id)
     .fetch_optional(&state.pool)
@@ -168,6 +181,18 @@ pub async fn update_user(
         }
         None => existing.role.clone(),
     };
+    let new_quota = match req.storage_quota_bytes {
+        Some(Some(q)) => {
+            if q < 0 {
+                return Err(AppError::bad_request(
+                    "storage_quota_bytes must be >= 0 (0 = unlimited)",
+                ));
+            }
+            Some(q)
+        }
+        Some(None) => None,
+        None => existing.storage_quota_bytes,
+    };
 
     let now = Utc::now().timestamp_millis();
 
@@ -179,23 +204,27 @@ pub async fn update_user(
         }
         let pwd_hash = hash_password(&pwd)?;
         sqlx::query(
-            "UPDATE users SET is_active = ?, role = ?, password_hash = ?, updated_at = ? WHERE id = ?",
+            "UPDATE users SET is_active = ?, role = ?, storage_quota_bytes = ?, password_hash = ?, updated_at = ? WHERE id = ?",
         )
         .bind(new_active)
         .bind(&new_role)
+        .bind(new_quota)
         .bind(&pwd_hash)
         .bind(now)
         .bind(&id)
         .execute(&state.pool)
         .await?;
     } else {
-        sqlx::query("UPDATE users SET is_active = ?, role = ?, updated_at = ? WHERE id = ?")
-            .bind(new_active)
-            .bind(&new_role)
-            .bind(now)
-            .bind(&id)
-            .execute(&state.pool)
-            .await?;
+        sqlx::query(
+            "UPDATE users SET is_active = ?, role = ?, storage_quota_bytes = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(new_active)
+        .bind(&new_role)
+        .bind(new_quota)
+        .bind(now)
+        .bind(&id)
+        .execute(&state.pool)
+        .await?;
     }
 
     if new_active == 0 {
@@ -206,7 +235,10 @@ pub async fn update_user(
     }
 
     let updated: AdminUserRow = sqlx::query_as(
-        "SELECT id, username, role, is_active, created_at, updated_at FROM users WHERE id = ?",
+        "SELECT u.id, u.username, u.role, u.is_active, u.storage_quota_bytes,
+                COALESCE((SELECT SUM(d.size) FROM drive_items d WHERE d.user_id = u.id AND d.item_type = 'file'), 0) AS storage_used_bytes,
+                u.created_at, u.updated_at
+         FROM users u WHERE u.id = ?",
     )
     .bind(&id)
     .fetch_one(&state.pool)
@@ -227,7 +259,11 @@ pub async fn get_settings(
     AdminUser(_admin): AdminUser,
 ) -> AppResult<Json<SystemSettingsDto>> {
     let allow_register = is_register_allowed(&state).await?;
-    Ok(Json(SystemSettingsDto { allow_register }))
+    let default_drive_quota_bytes = get_default_drive_quota_bytes(&state).await?;
+    Ok(Json(SystemSettingsDto {
+        allow_register,
+        default_drive_quota_bytes,
+    }))
 }
 
 #[utoipa::path(
@@ -255,7 +291,26 @@ pub async fn update_settings(
     .execute(&state.pool)
     .await?;
 
+    if let Some(quota) = req.default_drive_quota_bytes {
+        if quota < 0 {
+            return Err(AppError::bad_request(
+                "default_drive_quota_bytes must be >= 0 (0 = unlimited)",
+            ));
+        }
+        sqlx::query(
+            "INSERT INTO system_settings (key, value, updated_at) VALUES ('default_drive_quota_bytes', ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        )
+        .bind(quota.to_string())
+        .bind(now)
+        .execute(&state.pool)
+        .await?;
+    }
+
+    let default_drive_quota_bytes = get_default_drive_quota_bytes(&state).await?;
+
     Ok(Json(SystemSettingsDto {
         allow_register: req.allow_register,
+        default_drive_quota_bytes,
     }))
 }

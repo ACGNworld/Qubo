@@ -76,6 +76,7 @@ export const useTodosStore = defineStore('todos', () => {
     group_id?: string | null;
     tag_ids?: string[];
     linked_note_ids?: string[];
+    linked_drive_item_ids?: string[];
     steps?: InlineStepInput[];
   }) {
     const todo = await api.post<Todo>('/todos', payload);
@@ -98,6 +99,7 @@ export const useTodosStore = defineStore('todos', () => {
       is_archived?: boolean;
       tag_ids?: string[];
       linked_note_ids?: string[];
+      linked_drive_item_ids?: string[];
       expected_version?: number;
     },
   ) {

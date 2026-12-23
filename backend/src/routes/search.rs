@@ -18,7 +18,7 @@ use crate::{
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct SearchQuery {
     pub q: String,
-    /// all | note | todo
+    /// all | note | todo | drive
     pub entity_type: Option<String>,
     pub tag_id: Option<String>,
     pub include_archived: Option<bool>,
@@ -117,6 +117,10 @@ pub async fn search_all(
                 status: None,
                 priority: None,
                 updated_at,
+                parent_id: None,
+                item_type: None,
+                mime_type: None,
+                size: None,
             });
         }
     }
@@ -151,13 +155,13 @@ pub async fn search_all(
             qb.push("t.id IN (SELECT entity_id FROM search_fts WHERE entity_type = 'todo' AND user_id = ");
             qb.push_bind(&auth_user.user_id);
             qb.push(" AND search_fts MATCH ");
-            qb.push_bind(fts);
+            qb.push_bind(fts.clone());
             qb.push(") OR ");
         }
         qb.push("t.title LIKE ");
         qb.push_bind(like_pattern.clone());
         qb.push(" OR t.description LIKE ");
-        qb.push_bind(like_pattern);
+        qb.push_bind(like_pattern.clone());
         qb.push(") ORDER BY t.updated_at DESC LIMIT ");
         qb.push_bind(limit);
 
@@ -177,6 +181,60 @@ pub async fn search_all(
                 status: Some(status),
                 priority: Some(priority),
                 updated_at,
+                parent_id: None,
+                item_type: None,
+                mime_type: None,
+                size: None,
+            });
+        }
+    }
+
+    if (scope == "all" || scope == "drive")
+        && query.tag_id.as_deref().map(str::trim).unwrap_or("").is_empty()
+    {
+        let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+            "SELECT d.id, d.parent_id, d.item_type, d.name, d.mime_type, d.size, d.updated_at
+             FROM drive_items d WHERE d.user_id = ",
+        );
+        qb.push_bind(&auth_user.user_id);
+        qb.push(" AND d.deleted_at IS NULL AND (");
+        if let Some(ref fts) = fts_query {
+            qb.push("d.id IN (SELECT entity_id FROM search_fts WHERE entity_type = 'drive' AND user_id = ");
+            qb.push_bind(&auth_user.user_id);
+            qb.push(" AND search_fts MATCH ");
+            qb.push_bind(fts.clone());
+            qb.push(") OR ");
+        }
+        qb.push("d.name LIKE ");
+        qb.push_bind(like_pattern.clone());
+        qb.push(") ORDER BY d.updated_at DESC LIMIT ");
+        qb.push_bind(limit);
+
+        let rows: Vec<(String, Option<String>, String, String, String, i64, i64)> =
+            qb.build_query_as().fetch_all(&state.pool).await?;
+
+        for (id, parent_id, item_type, name, mime_type, size, updated_at) in rows {
+            let snippet = if item_type == "folder" {
+                "云盘文件夹".to_string()
+            } else if mime_type.is_empty() {
+                "云盘文件".to_string()
+            } else {
+                mime_type.clone()
+            };
+            results.push(SearchResultItem {
+                entity_type: "drive".to_string(),
+                tags: Vec::new(),
+                id,
+                title: name,
+                snippet,
+                is_archived: false,
+                status: None,
+                priority: None,
+                updated_at,
+                parent_id,
+                item_type: Some(item_type),
+                mime_type: Some(mime_type),
+                size: Some(size),
             });
         }
     }

@@ -30,6 +30,14 @@ async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
 
 pub fn build_app(state: AppState) -> Router {
     let max_body = state.config.max_upload_bytes + 1024 * 1024;
+    let max_drive_body = state
+        .config
+        .max_drive_upload_bytes
+        .saturating_add(4 * 1024 * 1024);
+
+    let drive_upload_router = Router::new()
+        .route("/drive/files", post(routes::drive::upload_drive_files))
+        .layer(DefaultBodyLimit::max(max_drive_body));
 
     let api_router = Router::new()
         .route("/health", get(routes::health::health_check))
@@ -134,6 +142,10 @@ pub fn build_app(state: AppState) -> Router {
             "/public/shares/{token}/attachments/{att_id}",
             get(routes::shares::get_public_share_attachment),
         )
+        .route(
+            "/public/shares/{token}/drive-files/{file_id}/content",
+            get(routes::shares::get_public_share_drive_file),
+        )
         .route("/export", get(routes::export::export_zip))
         .route(
             "/settings/me",
@@ -161,7 +173,65 @@ pub fn build_app(state: AppState) -> Router {
             get(routes::attachments::get_attachment)
                 .delete(routes::attachments::delete_attachment),
         )
-        .layer(DefaultBodyLimit::max(max_body));
+        // Cloud Drive routes
+        .route("/drive/quota", get(routes::drive::get_drive_quota))
+        .route("/drive/items", get(routes::drive::list_drive_items))
+        .route(
+            "/drive/folders/tree",
+            get(routes::drive::get_drive_folder_tree),
+        )
+        .route("/drive/folders", post(routes::drive::create_drive_folder))
+        .route(
+            "/drive/items/batch/move",
+            post(routes::drive::batch_move_drive_items),
+        )
+        .route(
+            "/drive/items/batch/delete",
+            post(routes::drive::batch_delete_drive_items),
+        )
+        .route(
+            "/drive/items/batch/download",
+            post(routes::drive::batch_download_drive_items),
+        )
+        .route(
+            "/drive/items/{id}",
+            get(routes::drive::get_drive_item_detail)
+                .patch(routes::drive::update_drive_item)
+                .delete(routes::drive::delete_drive_item),
+        )
+        .route(
+            "/drive/files/{id}/content",
+            get(routes::drive::get_drive_file_content),
+        )
+        .route("/drive/shares", get(routes::drive_shares::list_drive_shares))
+        .route(
+            "/drive/items/{id}/share",
+            get(routes::drive_shares::get_drive_item_share)
+                .post(routes::drive_shares::create_or_update_drive_share)
+                .delete(routes::drive_shares::revoke_drive_share),
+        )
+        .route(
+            "/public/drive-shares/{token}",
+            get(routes::drive_shares::get_public_drive_share),
+        )
+        .route(
+            "/public/drive-shares/{token}/verify",
+            post(routes::drive_shares::verify_public_drive_share),
+        )
+        .route(
+            "/public/drive-shares/{token}/children",
+            get(routes::drive_shares::list_public_drive_share_children),
+        )
+        .route(
+            "/public/drive-shares/{token}/files/{file_id}/content",
+            get(routes::drive_shares::get_public_drive_share_file_content),
+        )
+        .route(
+            "/public/drive-shares/{token}/download-zip",
+            get(routes::drive_shares::download_public_drive_share_zip),
+        )
+        .layer(DefaultBodyLimit::max(max_body))
+        .merge(drive_upload_router);
 
     let mut app = Router::new()
         .nest("/api/v1", api_router)

@@ -105,7 +105,18 @@ pub async fn backfill_fts_if_needed(pool: &SqlitePool) -> Result<(), sqlx::Error
     .fetch_all(pool)
     .await?;
 
-    if missing_notes.is_empty() && missing_todos.is_empty() {
+    let missing_drive: Vec<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT d.id, d.user_id, d.name, d.item_type, d.mime_type
+         FROM drive_items d
+         WHERE d.deleted_at IS NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM search_fts f WHERE f.entity_type = 'drive' AND f.entity_id = d.id
+           )",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    if missing_notes.is_empty() && missing_todos.is_empty() && missing_drive.is_empty() {
         return Ok(());
     }
 
@@ -115,6 +126,10 @@ pub async fn backfill_fts_if_needed(pool: &SqlitePool) -> Result<(), sqlx::Error
     }
     for (id, user_id, title, body) in missing_todos {
         let _ = upsert_fts_tx(&mut tx, "todo", &id, &user_id, &title, &body).await;
+    }
+    for (id, user_id, name, item_type, mime_type) in missing_drive {
+        let body = format!("{item_type} {mime_type}");
+        let _ = upsert_fts_tx(&mut tx, "drive", &id, &user_id, &name, &body).await;
     }
     tx.commit().await?;
     Ok(())

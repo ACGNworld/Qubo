@@ -19,15 +19,19 @@ import {
   Archive,
   Share2,
   Link2,
+  HardDrive,
 } from 'lucide-vue-next';
 import AppShell from '@/components/AppShell.vue';
 import MarkdownEditor, { type WikiCandidate } from '@/components/MarkdownEditor.vue';
 import MarkdownPreview from '@/components/MarkdownPreview.vue';
 import ShareModal from '@/components/ShareModal.vue';
+import DrivePickerModal from '@/components/DrivePickerModal.vue';
+import DrivePreviewModal, { type PreviewableFile } from '@/components/DrivePreviewModal.vue';
 import { api } from '@/api/client';
 import { useMetaStore } from '@/stores/meta';
 import { useNotesStore } from '@/stores/notes';
-import type { Note, NoteLinksResponse, Todo } from '@/types/api';
+import type { DriveItem, Note, NoteLinksResponse, Todo } from '@/types/api';
+import { isPreviewableImage } from '@/utils/drive';
 
 const route = useRoute();
 const router = useRouter();
@@ -42,6 +46,9 @@ const sortBy = ref<'updated' | 'created'>('updated');
 const showMobileSidebar = ref(false);
 const mobileInEditor = ref(false);
 const shareModalOpen = ref(false);
+const drivePickerOpen = ref(false);
+const drivePreviewOpen = ref(false);
+const drivePreviewFile = ref<PreviewableFile | null>(null);
 
 const viewMode = ref<'edit' | 'split' | 'preview'>(
   typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'split' : 'edit',
@@ -68,6 +75,7 @@ const noteLinks = ref<NoteLinksResponse>({
   outgoing_notes: [],
   incoming_notes: [],
   linked_todos: [],
+  linked_drive_items: [],
 });
 const todoCandidates = ref<WikiCandidate[]>([]);
 
@@ -89,7 +97,8 @@ const hasAnyLinks = computed(
   () =>
     noteLinks.value.outgoing_notes.length > 0 ||
     noteLinks.value.incoming_notes.length > 0 ||
-    noteLinks.value.linked_todos.length > 0,
+    noteLinks.value.linked_todos.length > 0 ||
+    (noteLinks.value.linked_drive_items?.length ?? 0) > 0,
 );
 
 function draftStorageKey(noteId: string) {
@@ -100,8 +109,25 @@ async function loadNoteLinks(noteId: string) {
   try {
     noteLinks.value = await api.get<NoteLinksResponse>(`/notes/${noteId}/links`);
   } catch {
-    noteLinks.value = { outgoing_notes: [], incoming_notes: [], linked_todos: [] };
+    noteLinks.value = { outgoing_notes: [], incoming_notes: [], linked_todos: [], linked_drive_items: [] };
   }
+}
+
+function handleInsertDriveFiles(files: DriveItem[]) {
+  if (!files.length) return;
+  const snippets = files.map((f) => {
+    const isImg = isPreviewableImage(f.mime_type, f.name);
+    return isImg
+      ? `![${f.name}](/api/v1/drive/files/${f.id}/content?disposition=inline)\n`
+      : `[${f.name}](/api/v1/drive/files/${f.id}/content)\n`;
+  });
+  const text = snippets.join('');
+  if (editorRef.value) {
+    editorRef.value.insertSnippet(text);
+  } else {
+    draftContent.value += `\n${text}`;
+  }
+  scheduleSave();
 }
 
 function loadNoteIntoEditor(note: Note | null) {
@@ -119,7 +145,7 @@ function loadNoteIntoEditor(note: Note | null) {
     draftContent.value = '';
     draftFolderId.value = null;
     draftTagIds.value = [];
-    noteLinks.value = { outgoing_notes: [], incoming_notes: [], linked_todos: [] };
+    noteLinks.value = { outgoing_notes: [], incoming_notes: [], linked_todos: [], linked_drive_items: [] };
     return;
   }
 
@@ -830,6 +856,14 @@ function excerpt(md: string): string {
               >
                 <Paperclip class="h-4 w-4" />
               </button>
+              <button
+                type="button"
+                @click="drivePickerOpen = true"
+                class="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                title="从云盘插入文件"
+              >
+                <HardDrive class="h-4 w-4" />
+              </button>
               <input
                 ref="fileInputRef"
                 type="file"
@@ -1036,6 +1070,26 @@ function excerpt(md: string): string {
             >
               ✓ {{ t.title }}
             </button>
+
+            <button
+              v-for="d in noteLinks.linked_drive_items ?? []"
+              :key="`drive-${d.id}`"
+              type="button"
+              @click="
+                drivePreviewFile = {
+                  id: d.id,
+                  name: d.name,
+                  mime_type: d.mime_type,
+                  size: d.size,
+                  updated_at: d.updated_at,
+                };
+                drivePreviewOpen = true;
+              "
+              class="inline-flex items-center gap-1 rounded-md border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/50 px-2 py-0.5 text-indigo-700 dark:text-indigo-300 hover:border-indigo-400 cursor-pointer"
+            >
+              <HardDrive class="h-3 w-3 shrink-0" />
+              <span>{{ d.name }}</span>
+            </button>
           </div>
         </template>
 
@@ -1062,6 +1116,20 @@ function excerpt(md: string): string {
       :note-id="activeNote.id"
       :note-title="activeNote.title"
       @close="shareModalOpen = false"
+    />
+
+    <DrivePickerModal
+      :open="drivePickerOpen"
+      :multiple="true"
+      title="从云盘插入文件到笔记"
+      @close="drivePickerOpen = false"
+      @confirm="handleInsertDriveFiles"
+    />
+
+    <DrivePreviewModal
+      :open="drivePreviewOpen"
+      :file="drivePreviewFile"
+      @close="drivePreviewOpen = false"
     />
   </AppShell>
 </template>
